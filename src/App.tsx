@@ -8,6 +8,7 @@ import { SNAPSHOT_DATE, snapshotByChannel, snapshotHot, snapshotSearch, snapshot
 import { store, toSaved, useStoreTick, type SavedRepo } from './lib/store';
 import Detail, { type DetailTab } from './components/Detail';
 import ShareSheet, { platformLink } from './components/ShareSheet';
+import ShareAppSheet from './components/ShareAppSheet';
 import { buildGuide } from './lib/showcase';
 
 type Route =
@@ -489,6 +490,7 @@ function SavedCard({ saved }: { saved: SavedRepo }) {
 function Me({ toast }: { toast: (m: string) => void }) {
   const [token, setTokenState] = useState(getToken());
   const [canInstall, setCanInstall] = useState(!!deferredInstall);
+  const [shareApp, setShareApp] = useState(false);
   useStoreTick();
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
@@ -509,6 +511,12 @@ function Me({ toast }: { toast: (m: string) => void }) {
             <p>看效果图和中文导读，发现开源项目<br />收藏 {store.favorites.length} · 喜欢 {store.likes.length} · 关注作者 {store.follows.length}</p>
           </div>
         </div>
+
+        <button className="btn-share-app" onClick={() => setShareApp(true)}>
+          🎁 分享 GitLook 给朋友
+          <small>发正式版链接，朋友点开就能刷、能装到桌面</small>
+        </button>
+        {shareApp && <ShareAppSheet onClose={() => setShareApp(false)} toast={toast} />}
 
         <div className="me-sec">安装到桌面（当 App 用）</div>
         {standalone ? (
@@ -545,10 +553,6 @@ function Me({ toast }: { toast: (m: string) => void }) {
         </div>
 
         <div className="me-sec">关于</div>
-        <button className="me-row" onClick={async () => {
-          const link = location.origin + location.pathname;
-          try { await navigator.clipboard.writeText(link); toast('本平台链接已复制'); } catch { toast(link); }
-        }}><span>分享本平台给朋友</span><span style={{ color: 'var(--muted)' }}>›</span></button>
         <div className="me-row" style={{ cursor: 'default' }}><span>版本</span><span style={{ color: 'var(--muted)' }}>1.0.0 · PWA</span></div>
         <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.8, marginTop: 18 }}>
           GitLook 是独立开发的开源项目浏览工具，与 GitHub 无官方关联。
