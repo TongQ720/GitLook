@@ -67,16 +67,18 @@ img { max-width: 100%; }
 .detail-head .back { font-size: 22px; width: 36px; height: 36px; }
 .detail-head .name { font-weight: 700; font-size: 16.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gh-pill { margin-left: auto; flex: 0 0 auto; border: 1.5px solid var(--red); color: var(--red); border-radius: 999px; padding: 6px 14px; font-size: 13.5px; font-weight: 600; background: #fff; }
-.showcase { position: relative; background: #101014; height: min(58dvh, 540px); }
+.showcase { position: relative; background: #f1f2f4; aspect-ratio: 16 / 10; max-height: min(52dvh, 480px); }
 .showcase .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .showcase .track::-webkit-scrollbar { display: none; }
 .showcase .slide { flex: 0 0 100%; scroll-snap-align: start; }
-.showcase .slide img { width: 100%; height: 100%; display: block; object-fit: contain; background: #101014; }
+.showcase .slide img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center; background: #f1f2f4; }
 .showcase .tag { position: absolute; left: 12px; bottom: 12px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 999px; }
 .showcase .dots { position: absolute; right: 12px; bottom: 12px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 999px; }
 .detail-body { padding: 18px 18px 110px; }
 .detail-body h1 { font-size: 23px; line-height: 1.35; margin: 0 0 10px; }
 .guide-one { font-size: 16px; line-height: 1.75; color: #33373e; margin: 0 0 14px; }
+.repo-desc { font-size: 13.5px; line-height: 1.65; color: var(--muted); margin: -6px 0 14px; overflow-wrap: anywhere; }
+.guide-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; background: #eef2ff; color: #1d4ed8; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
 .guide-feats { margin: 0 0 14px; padding: 0; list-style: none; }
 .guide-feats li { position: relative; padding-left: 22px; margin-bottom: 8px; line-height: 1.65; font-size: 15px; color: #33373e; }
 .guide-feats li::before { content: '✓'; position: absolute; left: 0; color: var(--red); font-weight: 800; }
@@ -207,7 +209,7 @@ img { max-width: 100%; }
   .feed { columns: 3; column-gap: 16px; padding: 16px 20px 0; }
   .card { margin-bottom: 16px; }
   .showcase { height: 420px; max-height: 420px; margin: 18px 24px 0; border-radius: 18px; overflow: hidden; }
-  .showcase .slide img { object-fit: contain; }
+  .showcase .slide img { object-fit: cover; }
   .detail-body { max-width: 900px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
   .subtabs { max-width: 900px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
   .readme-meta { max-width: 900px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }

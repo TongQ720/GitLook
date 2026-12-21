@@ -6,7 +6,7 @@ import {
   fmtNum, fmtBytes, timeAgo, RateLimitError,
   type Repo, type TreeItem, type Commit,
 } from '../lib/github';
-import { buildGuide, buildShowcase, illustratedCover, resolveImg, type Guide, type Showcase } from '../lib/showcase';
+import { buildGuide, buildShowcase, illustratedCover, resolveImg, stripUrls, type Guide, type Showcase } from '../lib/showcase';
 import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
@@ -175,6 +175,9 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
       <div className="detail-body">
         <h1>{guide.title}</h1>
         <p className="guide-one">{guide.one}</p>
+        {guide.source === 'curated' && stripUrls(repo.description || '') && (
+          <p className="repo-desc">{stripUrls(repo.description || '')}</p>
+        )}
         {guide.features.length > 0 && (
           <ul className="guide-feats">{guide.features.map((f, i) => <li key={i}>{f}</li>)}</ul>
         )}

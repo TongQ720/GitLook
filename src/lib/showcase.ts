@@ -8,6 +8,47 @@ export interface Showcase { images: string[]; kind: 'readme' | 'illustrated' | '
 const curatedMap = curated as Record<string, { title: string; one: string; features: string[]; audience: string; channel: string }>;
 export const getCurated = (full: string) => curatedMap[full.toLowerCase()] || null;
 
+/** 剥离文本里的外链（Discord/官网等），导读与卡片只留干净文字 */
+export const stripUrls = (t: string): string => (t || '')
+  .replace(/https?:\/\/\S+/gi, '')
+  .replace(/\b(?:discord\.gg|discord\.com|t\.me|bit\.ly)\/\S*/gi, '')
+  .replace(/\b(?:discord|telegram|twitter|website)\s*[:：]/gi, '')
+  .replace(/\b(?:discord|telegram)\s*$/gi, '')
+  .replace(/\s{2,}/g, ' ')
+  .replace(/[：:，,、\s]+$/g, '')
+  .trim();
+
+const CHANNEL_RULES: Array<[RegExp, string]> = [
+  [/ai|llm|gpt|agent|machine-learning|deep-learning|大模型|智能体/i, 'AI'],
+  [/macos|ios|iphone|ipad|swift|苹果/i, '苹果'],
+  [/design|ui|ux|whiteboard|drawing|设计/i, '设计'],
+  [/video|music|audio|player|streaming|影音|播放/i, '影音'],
+  [/iot|hardware|raspberry|esp32|arduino|home-automation|硬件/i, '硬件'],
+  [/productivity|notes|file|sync|backup|效率/i, '效率'],
+];
+const KIND_RULES: Array<[RegExp, string]> = [
+  [/awesome|list|collection|resources|清单/i, '精选清单'],
+  [/book|course|tutorial|roadmap|learn|education|学习/i, '学习资源'],
+  [/cli|terminal|command-line|命令行/i, '命令行工具'],
+  [/framework|library|sdk/i, '开发框架'],
+  [/game|游戏/i, '游戏项目'],
+  [/editor|ide/i, '编辑器'],
+  [/database|db\b/i, '数据库'],
+  [/agent|智能体/i, 'AI 智能体'],
+  [/model|llm|大模型/i, '大模型'],
+];
+
+/** 无精选导读时的中文兜底标题：频道/类型 + 项目名，不拿英文长句当大标题 */
+export function fallbackTitle(repo: Repo): string {
+  const desc = stripUrls(repo.description || '');
+  if (/[\u4e00-\u9fff]/.test(desc) && desc.length <= 40) return desc;
+  const text = `${repo.name} ${repo.description || ''} ${(repo.topics || []).join(' ')}`;
+  const channel = CHANNEL_RULES.find(([re]) => re.test(text))?.[1];
+  const kind = KIND_RULES.find(([re]) => re.test(text))?.[1];
+  const label = [channel, kind].filter(Boolean).join('') || (repo.language ? `${repo.language} 开源项目` : '开源项目');
+  return `${label} · ${repo.name}`;
+}
+
 const BAD = /(shields\.io|badge|badgen|codecov|coveralls|travis|circleci|appveyor|star-history|contrib|avatar|logo|icon|favicon|sponsor|opencollective|patreon|buymeacoffee|ko-fi|discord|gitter|slack|twitter|license|npmjs|pypi|docker.*pull|download.*count|visitor|hits\.|forthebadge|awesome\.re|gitpod|gitbook\.com.*badge)/i;
 const GOOD = /(screenshot|screen-shot|demo|preview|showcase|example|ui|interface|app|window|main|hero|banner|cover|gallery|result|output|before|after)/i;
 
@@ -121,22 +162,22 @@ export function buildGuide(repo: Repo, readme: string): Guide {
     .replace(/\s+/g, ' ')
     .trim();
   const sentences = plain.split(/(?<=[。！？.!?])\s+/).filter((s) => s.length > 25 && s.length < 220);
-  const one = repo.description || sentences[0] || '一个值得看看的开源项目。';
+  const one = stripUrls(repo.description || '') || stripUrls(sentences[0] || '') || '一个值得看看的开源项目，点开看效果图和 README 了解详情。';
 
   // 功能点：README 里的列表项
   const bullets: string[] = [];
   for (const m of readme.matchAll(/^\s*[-*+]\s+(.{8,90})$/gm)) {
-    const t = m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim();
+    const t = stripUrls(m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim());
     if (t && !/https?:|license|contribut|install|npm |pip |docker/i.test(t)) bullets.push(t);
     if (bullets.length >= 3) break;
   }
-  const features = bullets.length ? bullets : sentences.slice(1, 4);
+  const features = (bullets.length ? bullets : sentences.slice(1, 4)).map(stripUrls).filter(Boolean);
   const topics = (repo.topics || []).slice(0, 3).join('、');
   const audience = repo.language
     ? `用 ${repo.language} 的开发者${topics ? `，以及关注 ${topics} 的人` : ''}`
     : '对这个方向感兴趣的人';
   return {
-    title: repo.description || repo.name,
+    title: fallbackTitle(repo),
     one,
     features: features.slice(0, 3),
     audience,

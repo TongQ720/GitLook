@@ -3,7 +3,7 @@ import {
   CHANNELS, searchRepos, trendingQuery, translateQuery, fmtNum, getToken, setToken,
   RateLimitError, type Repo,
 } from './lib/github';
-import { getCurated, illustratedCover } from './lib/showcase';
+import { getCurated, illustratedCover, fallbackTitle, stripUrls } from './lib/showcase';
 import { SNAPSHOT_DATE, snapshotByChannel, snapshotHot, snapshotSearch, snapshotByOwners } from './lib/snapshot';
 import { store, toSaved, useStoreTick, type SavedRepo } from './lib/store';
 import Detail, { type DetailTab } from './components/Detail';
@@ -33,6 +33,25 @@ function parseRoute(): Route {
 }
 
 const go = (hash: string) => { location.hash = hash; };
+
+/** 运行环境：微信内置浏览器装不了桌面，Safari 文案只在真 Safari 显示 */
+export function envKind(): 'wechat' | 'safari' | 'ios-other' | 'other' {
+  const ua = navigator.userAgent;
+  if (/MicroMessenger/i.test(ua)) return 'wechat';
+  const isIOS = /iphone|ipad|ipod/i.test(ua);
+  const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Android/i.test(ua);
+  if (isSafari) return 'safari';
+  if (isIOS) return 'ios-other';
+  return 'other';
+}
+export const installHint = (): string => {
+  switch (envKind()) {
+    case 'wechat': return '点右上角「···」→「在浏览器打开」，再添加到主屏幕，就能像 App 一样用';
+    case 'safari': return '点 Safari 底部「分享」→「添加到主屏幕」，更新会自动同步';
+    case 'ios-other': return '用 Safari 打开本页，点底部「分享」→「添加到主屏幕」';
+    default: return '点浏览器菜单「安装应用 / 添加到主屏幕」，更新会自动同步';
+  }
+};
 
 let deferredInstall: any = null;
 window.addEventListener('beforeinstallprompt', (e: any) => { e.preventDefault(); deferredInstall = e; });
@@ -162,8 +181,8 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
   const [share, setShare] = useState(false);
   useStoreTick();
   const curated = getCurated(repo.full_name);
-  const title = curated?.title || repo.description || repo.name;
-  const desc = curated?.one || repo.description || '';
+  const title = curated?.title || fallbackTitle(repo);
+  const desc = curated?.one || stripUrls(repo.description || '');
   const liked = store.has('likes', repo.full_name);
   const cover = (repo as { cover?: string }).cover || `https://opengraph.githubassets.com/1/${repo.full_name}`;
   const [coverSrc, setCoverSrc] = useState(cover);
@@ -173,11 +192,11 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
       <div className="card" onClick={() => go(`#/repo/${repo.full_name}`)} role="button">
         <div className="cover">
           <img src={coverSrc} alt={repo.name} loading="lazy"
-            onError={() => { const fb = illustratedCover(repo); if (fb && coverSrc !== fb) setCoverSrc(fb); }} />
+            onError={(e) => { const fb = illustratedCover(repo); if (fb && coverSrc !== fb) setCoverSrc(fb); else (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
           <span className="stars">★ {fmtNum(repo.stargazers_count)}</span>
         </div>
         <div className="body">
-          <h3>{title}</h3>
+          <h3>{title}{curated && <span className="guide-badge">中文导读</span>}</h3>
           {desc && <p>{desc}</p>}
           <div className="meta">
             <a href={repo.owner.html_url} target="_blank" rel="noreferrer"
@@ -305,7 +324,6 @@ function Home({ toast }: { toast: (m: string) => void }) {
     ? snapshotByOwners(store.follows)
     : snapshotByChannel(channel, tab === 'latest')));
 
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 
   return (
@@ -332,9 +350,7 @@ function Home({ toast }: { toast: (m: string) => void }) {
 
       {showInstall && !standalone && (
         <div className="install-tip">
-          <span>📲 把 GitLook 装到桌面当 App 用：
-            {isIOS ? '点 Safari 底部「分享」→「添加到主屏幕」' : '点浏览器菜单「安装应用 / 添加到主屏幕」'}
-            ，更新会自动同步。</span>
+          <span>📲 把 GitLook 装到桌面当 App 用：{installHint()}。</span>
           <button onClick={() => { localStorage.setItem('gl-install-tip-off', '1'); setShowInstall(false); }}>✕</button>
         </div>
       )}
@@ -472,11 +488,13 @@ function SavedCard({ saved }: { saved: SavedRepo }) {
   return (
     <div className="card" onClick={() => go(`#/repo/${saved.full}`)} role="button">
       <div className="cover">
-        <img src={`https://opengraph.githubassets.com/1/${saved.full}`} alt={saved.name} loading="lazy" />
+        <img src={`https://opengraph.githubassets.com/1/${saved.full}`} alt={saved.name} loading="lazy"
+          onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
         <span className="stars">★ {fmtNum(saved.stars)}</span>
       </div>
       <div className="body">
-        <h3>{curated?.title || saved.desc || saved.name}</h3>
+        <h3>{curated?.title || (/[\u4e00-\u9fff]/.test(saved.desc || '') && (saved.desc || '').length <= 40
+          ? stripUrls(saved.desc || '') : `开源项目 · ${saved.name}`)}</h3>
         {saved.note && <p>📝 {saved.note}</p>}
         <div className="meta">
           <img src={saved.avatar} alt={saved.owner} loading="lazy" />
@@ -494,7 +512,6 @@ function Me({ toast }: { toast: (m: string) => void }) {
   const [shareApp, setShareApp] = useState(false);
   const [feedback, setFeedback] = useState(false);
   useStoreTick();
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 
   useEffect(() => {
@@ -537,9 +554,7 @@ function Me({ toast }: { toast: (m: string) => void }) {
           }}>📲 安装 GitLook 到桌面</button>
         ) : (
           <p style={{ color: '#555b63', lineHeight: 1.8, margin: 0 }}>
-            {isIOS
-              ? 'iPhone/iPad：用 Safari 打开本页 → 点底部「分享」按钮 →「添加到主屏幕」，桌面就会出现 GitLook 图标，点开像 App 一样用。'
-              : '电脑/安卓：点浏览器地址栏右侧的「安装」图标，或菜单里的「安装应用 / 添加到主屏幕」。'}
+            {installHint()}，桌面就会出现 GitLook 图标，点开像 App 一样用。
             <br />装好后有新版本会自动提示更新，不用重新下载。
           </p>
         )}
