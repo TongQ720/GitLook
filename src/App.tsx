@@ -10,6 +10,7 @@ import Detail, { type DetailTab } from './components/Detail';
 import ShareSheet, { platformLink } from './components/ShareSheet';
 import ShareAppSheet from './components/ShareAppSheet';
 import FeedbackSheet from './components/FeedbackSheet';
+import Icon from './components/icons';
 import { buildGuide } from './lib/showcase';
 
 type Route =
@@ -143,12 +144,12 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
   const [addOpen, setAddOpen] = useState(false);
   const [input, setInput] = useState('');
   const items: Array<[string, string, string, string]> = [
-    ['home', '#/', '🏠', '首页'],
-    ['hot', '#/hot', '🔥', '热榜'],
+    ['home', '#/', 'home', '首页'],
+    ['hot', '#/hot', 'flame', '热榜'],
   ];
   const items2: Array<[string, string, string, string]> = [
-    ['fav', '#/fav', '🔖', '收藏'],
-    ['me', '#/me', '👤', '我的'],
+    ['fav', '#/fav', 'bookmark', '收藏'],
+    ['me', '#/me', 'user', '我的'],
   ];
   const openRepo = () => {
     const m = input.trim().match(/(?:github\.com\/)?([\w.-]+)\/([\w.-]+)/);
@@ -161,7 +162,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
       <nav className="bottomnav">
         {items.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic">{ic}</span>{label}
+            <span className="ic"><Icon name={ic} size={24} /></span>{label}
           </button>
         ))}
         <button className="plus" onClick={() => setAddOpen(true)} aria-label="添加项目">
@@ -169,7 +170,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
         </button>
         {items2.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic">{ic}</span>{label}
+            <span className="ic"><Icon name={ic} size={24} /></span>{label}
           </button>
         ))}
       </nav>
@@ -216,7 +217,7 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
           <span className="stars">★ {fmtNum(repo.stargazers_count)}</span>
         </div>
         <div className="body">
-          <h3>{title}{curated && <span className="guide-badge">中文导读</span>}</h3>
+          <h3>{title}{curated && <span className="guide-badge">AI导读</span>}</h3>
           {desc && <p>{desc}</p>}
           <div className="meta">
             <a href={repo.owner.html_url} target="_blank" rel="noreferrer"
@@ -227,13 +228,13 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
               onClick={(e) => e.stopPropagation()}>{repo.owner.login}</a>
             <span className="sp" />
             <button className="share-mini" aria-label="分享"
-              onClick={(e) => { e.stopPropagation(); setShare(true); }}>↗️</button>
+              onClick={(e) => { e.stopPropagation(); setShare(true); }}><Icon name="share" size={19} /></button>
             <button className={`heart ${liked ? 'on' : ''}`} aria-label="喜欢"
               onClick={(e) => {
                 e.stopPropagation();
                 const on = store.toggle('likes', toSaved(repo));
                 toast(on ? '已喜欢' : '已取消喜欢');
-              }}>{liked ? '❤️' : '🤍'}</button>
+              }}><Icon name="heart" size={20} filled={liked} /></button>
           </div>
         </div>
       </div>
@@ -356,7 +357,7 @@ function Home({ toast }: { toast: (m: string) => void }) {
               <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>
             ))}
           </nav>
-          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}>🔍</button>
+          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
         {tab !== 'follow' && (
           <div className="channels">
@@ -393,7 +394,7 @@ function Hot({ toast }: { toast: (m: string) => void }) {
       <header className="topbar">
         <div className="toprow">
           <span className="logo"><img src="./icons/icon-192.png" alt="" />开源热榜</span>
-          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}>🔍</button>
+          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
       </header>
       <div className="rank-tabs">
@@ -427,7 +428,7 @@ function Search({ toast }: { toast: (m: string) => void }) {
       <div className="search-head">
         <button style={{ fontSize: 22 }} onClick={() => history.back()}>←</button>
         <div className="search-box">
-          <span>🔍</span>
+          <Icon name="search" size={18} />
           <input placeholder="搜项目：试试「传文件」「大模型」或英文关键词" value={input} autoFocus
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && setQuery(input.trim())} />
@@ -474,7 +475,7 @@ function Favorites({ toast }: { toast: (m: string) => void }) {
       <header className="topbar">
         <div className="toprow">
           <span className="logo"><img src="./icons/icon-192.png" alt="" />收藏夹</span>
-          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}>🔍</button>
+          <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
         <div className="channels">
           <button className={`chip ${tab === 'favorites' ? 'on' : ''}`} onClick={() => setTab('favorites')}>收藏 {store.favorites.length}</button>

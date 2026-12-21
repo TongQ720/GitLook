@@ -10,6 +10,7 @@ import { buildGuide, buildShowcase, illustratedCover, resolveImg, stripUrls, typ
 import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
+import Icon from './icons';
 
 export type DetailTab = 'main' | 'readme' | 'code' | 'activity';
 
@@ -170,23 +171,36 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
               </div>
             ))}
           </div>
-          <span className="tag">{aliveImgs.length ? showcase.label : 'AI 示意图 · 非真实截图'}</span>
           {shownImgs.length > 1 && <span className="dots">{idx + 1} / {shownImgs.length}</span>}
+        </div>
+      )}
+      {shownImgs.length > 0 && (
+        <div className="showcase-caption">
+          <span>{aliveImgs.length ? showcase.label : 'AI 示意图 · 非真实截图'}</span>
+          {shownImgs.length > 1 && (
+            <span className="cap-arrows">
+              <button aria-label="上一张" onClick={() => trackRef.current?.scrollBy({ left: -trackRef.current.clientWidth, behavior: 'smooth' })}><Icon name="chevL" size={20} /></button>
+              <button aria-label="下一张" onClick={() => trackRef.current?.scrollBy({ left: trackRef.current.clientWidth, behavior: 'smooth' })}><Icon name="chevR" size={20} /></button>
+            </span>
+          )}
         </div>
       )}
       <div className="detail-body">
         <h1>{guide.title}</h1>
         <p className="guide-one">{guide.one}</p>
-        {guide.source === 'curated' && stripUrls(repo.description || '') && (
-          <p className="repo-desc">{stripUrls(repo.description || '')}</p>
-        )}
         {guide.features.length > 0 && (
           <ul className="guide-feats">{guide.features.map((f, i) => <li key={i}>{f}</li>)}</ul>
         )}
-        <div className="guide-aud">👥 适合谁：{guide.audience}</div>
+        <p className="guide-aud"><b>适合谁：</b>{guide.audience}</p>
         <div className="guide-src">
-          {guide.source === 'curated' ? '中文导读 · 精选整理' : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
+          {guide.source === 'curated'
+            ? '中文导读由 AI 基于 README 精简生成，完整原文不删减：'
+            : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
         </div>
+        <button className="readme-link" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读完整 README</button>
+        {stripUrls(repo.description || '') && (
+          <blockquote className="repo-desc">{stripUrls(repo.description || '')}</blockquote>
+        )}
 
         <div className="tags">
           <span className="hot">开源项目</span>
@@ -215,7 +229,7 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
         <div className="star-bar"><span>⭐ GitHub Star</span><span>{repo.stargazers_count.toLocaleString()}</span></div>
 
         <div className="detail-cta">
-          <button className="cta-red" onClick={() => go(`#/repo/${repo.full_name}/code`)}>浏览源码与动态</button>
+          <button className="cta-blue" onClick={() => go(`#/repo/${repo.full_name}/code`)}>浏览源码与动态</button>
           <button className="cta-white" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读 README</button>
           <button className="cta-ghost" onClick={async () => {
             try { await navigator.clipboard.writeText(`git clone https://github.com/${repo.full_name}.git`); toast('克隆命令已复制'); }
@@ -226,18 +240,21 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
       </div>
 
       <div className="detail-actions">
-        <input className="note-input" placeholder="写点笔记…" value={note}
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={() => { store.setNote(repo.full_name, note.trim()); if (note.trim()) toast('笔记已保存到本机'); }} />
+        <label className="note-wrap">
+          <Icon name="comment" size={19} />
+          <input className="note-input" placeholder="写点笔记…" value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={() => { store.setNote(repo.full_name, note.trim()); if (note.trim()) toast('笔记已保存到本机'); }} />
+        </label>
         <button className={`act ${liked ? 'on' : ''}`} onClick={() => {
           const on = store.toggle('likes', toSaved(repo));
           toast(on ? '已喜欢' : '已取消喜欢');
-        }}><span className="ic">{liked ? '❤️' : '🤍'}</span>喜欢</button>
+        }}><span className="ic"><Icon name="heart" size={23} filled={liked} /></span>喜欢</button>
         <button className={`act ${fav ? 'on' : ''}`} onClick={() => {
           const on = store.toggle('favorites', toSaved(repo));
           toast(on ? '已收藏' : '已取消收藏');
-        }}><span className="ic">{fav ? '🔖' : '🏷️'}</span>收藏</button>
-        <button className="act" onClick={onShare}><span className="ic">↗️</span>分享</button>
+        }}><span className="ic"><Icon name="bookmark" size={23} filled={fav} /></span>收藏</button>
+        <button className="act" onClick={onShare}><span className="ic"><Icon name="share" size={23} /></span>分享</button>
       </div>
 
       {lightbox && (
