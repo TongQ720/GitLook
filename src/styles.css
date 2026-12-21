@@ -82,13 +82,18 @@ img { max-width: 100%; }
 .guide-one { font-size: 16px; line-height: 1.75; color: #33373e; margin: 0 0 14px; }
 .repo-desc { font-size: 14.5px; line-height: 1.7; color: #6b7078; margin: 0 0 18px; padding-left: 14px; border-left: 3px solid #e3e5e9; overflow-wrap: anywhere; }
 .guide-badge { display: inline-block; vertical-align: 2px; margin-left: 6px; background: #f1f2f4; color: #8a8f98; font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
-.guide-feats { margin: 0 0 14px; padding: 0; list-style: none; }
-.guide-feats li { position: relative; padding-left: 22px; margin-bottom: 8px; line-height: 1.65; font-size: 15px; color: #33373e; }
-.guide-feats li::before { content: '•'; position: absolute; left: 4px; color: var(--red); font-weight: 800; font-size: 18px; line-height: 1.35; }
-.guide-aud { font-size: 15px; line-height: 1.7; color: #555b63; margin: 0 0 14px; }
+.guide-feats { margin: 0 0 16px; padding: 0; list-style: none; }
+.guide-feats li { position: relative; padding-left: 27px; margin-bottom: 11px; line-height: 1.65; font-size: 15.5px; color: #2b2f36; }
+.guide-feats li::before { content: ''; position: absolute; left: 3px; top: .52em; width: 10px; height: 10px; border-radius: 50%; background: #0c0d10; box-shadow: 0 0 0 3px rgba(12,13,16,.08); }
+.guide-aud { font-size: 15px; line-height: 1.7; color: #555b63; margin: 0 0 16px; }
 .guide-aud b { color: var(--ink); }
-.guide-src { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-.readme-link { color: var(--red); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 0; margin-bottom: 16px; display: block; }
+.guide-src { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.readme-link { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; padding: 13px 24px; margin-bottom: 20px; border-radius: 999px; background: #0c0d10; color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .01em; box-shadow: 0 10px 24px rgba(0,0,0,.24); transition: transform .16s ease, box-shadow .16s ease, background .16s ease; }
+.readme-link span { font-size: 19px; line-height: 1; transition: transform .16s ease; }
+.readme-link:hover { background: #23262c; box-shadow: 0 12px 28px rgba(0,0,0,.28); }
+.readme-link:hover span { transform: translateX(3px); }
+.readme-link:active { transform: scale(.97); box-shadow: 0 6px 16px rgba(0,0,0,.22); }
+.readme-link:focus-visible { outline: 3px solid rgba(12,13,16,.28); outline-offset: 3px; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .tags span { background: var(--bg); color: #555b63; font-size: 13px; padding: 5px 12px; border-radius: 999px; }
 .tags span.hot { background: #14161a; color: #fff; font-weight: 600; }

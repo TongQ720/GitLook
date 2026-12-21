@@ -197,7 +197,7 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
             ? '中文导读由 AI 基于 README 精简生成，完整原文不删减：'
             : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
         </div>
-        <button className="readme-link" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读完整 README</button>
+        <button className="readme-link" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读完整 README <span aria-hidden="true">→</span></button>
         {stripUrls(repo.description || '') && (
           <blockquote className="repo-desc">{stripUrls(repo.description || '')}</blockquote>
         )}
