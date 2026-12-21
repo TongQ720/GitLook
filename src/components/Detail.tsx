@@ -172,17 +172,23 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
             ))}
           </div>
           {shownImgs.length > 1 && <span className="dots">{idx + 1} / {shownImgs.length}</span>}
+          {shownImgs.length > 1 && (
+            <>
+              <button className="showcase-arrow prev" aria-label="上一张" disabled={idx <= 0}
+                onClick={() => trackRef.current?.scrollTo({ left: (idx - 1) * trackRef.current.clientWidth, behavior: 'smooth' })}>
+                <Icon name="chevL" size={22} />
+              </button>
+              <button className="showcase-arrow next" aria-label="下一张" disabled={idx >= shownImgs.length - 1}
+                onClick={() => trackRef.current?.scrollTo({ left: (idx + 1) * trackRef.current.clientWidth, behavior: 'smooth' })}>
+                <Icon name="chevR" size={22} />
+              </button>
+            </>
+          )}
         </div>
       )}
       {shownImgs.length > 0 && (
         <div className="showcase-caption">
           <span>{aliveImgs.length ? showcase.label : 'AI 示意图 · 非真实截图'}</span>
-          {shownImgs.length > 1 && (
-            <span className="cap-arrows">
-              <button aria-label="上一张" onClick={() => trackRef.current?.scrollBy({ left: -trackRef.current.clientWidth, behavior: 'smooth' })}><Icon name="chevL" size={20} /></button>
-              <button aria-label="下一张" onClick={() => trackRef.current?.scrollBy({ left: trackRef.current.clientWidth, behavior: 'smooth' })}><Icon name="chevR" size={20} /></button>
-            </span>
-          )}
         </div>
       )}
       <div className="detail-body">

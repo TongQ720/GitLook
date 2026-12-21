@@ -249,10 +249,14 @@ img { max-width: 100%; }
 .cta-white { background: #fff; border: 1px solid var(--line); }
 .cta-ghost { background: #fff; border: 1px solid var(--line); font-weight: 600 !important; font-size: 14px !important; color: #33383f !important; }
 
-/* 效果图说明行（完整版分布：图下说明 + 左右箭头） */
-.showcase-caption { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px 0; color: #6b7078; font-size: 13.5px; }
-.cap-arrows { display: flex; gap: 10px; }
-.cap-arrows button { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; color: #555b63; background: #fff; }
+/* 效果图左右箭头：图片两侧垂直居中叠加，半透明黑圆底白箭头 */
+.showcase-arrow { z-index: 3; position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.45); backdrop-filter: blur(4px); cursor: pointer; transition: opacity .2s, background .2s; }
+.showcase-arrow.prev { left: 12px; }
+.showcase-arrow.next { right: 12px; }
+.showcase-arrow:active:not(:disabled) { background: rgba(0,0,0,.65); }
+.showcase-arrow:disabled { opacity: .3; cursor: default; }
+/* 效果图说明行：只留来源文字 */
+.showcase-caption { display: flex; align-items: center; padding: 12px 18px 0; color: #6b7078; font-size: 13.5px; }
 @media (min-width: 900px) { .showcase-caption { max-width: 900px; margin: 0 auto; padding-left: 24px; padding-right: 24px; } }
 
 /* 黑白质感 + 底栏图标动画 */
