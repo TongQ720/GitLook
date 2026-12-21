@@ -12,6 +12,7 @@ import ShareAppSheet from './components/ShareAppSheet';
 import FeedbackSheet from './components/FeedbackSheet';
 import Icon from './components/icons';
 import { buildGuide } from './lib/showcase';
+import { SITE_URL } from './lib/site';
 
 type Route =
   | { name: 'home' } | { name: 'hot' } | { name: 'fav' } | { name: 'me' } | { name: 'search' }
@@ -185,7 +186,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button className="btn-red" onClick={openRepo}>打开项目</button>
               <button className="btn-ghost" onClick={async () => {
-                const link = location.origin + location.pathname;
+                const link = SITE_URL;
                 try { await navigator.clipboard.writeText(link); toast('本平台链接已复制，分享给朋友吧'); }
                 catch { toast(link); }
               }}>复制本平台链接</button>
@@ -475,7 +476,7 @@ function Favorites({ toast }: { toast: (m: string) => void }) {
       `${i + 1}. ${r.full} ★${fmtNum(r.stars)}\n${platformLink(r.full)}`).join('\n');
     // 系统分享只传文本+链接，不带图片文件（微信带图会丢链接）
     if (navigator.share) {
-      try { await navigator.share({ title: '我的 GitLook 收藏清单', text, url: location.origin + location.pathname }); return; }
+      try { await navigator.share({ title: '我的 GitLook 收藏清单', text, url: SITE_URL }); return; }
       catch { /* 用户取消则不复制 */ return; }
     }
     try { await navigator.clipboard.writeText(text); toast('清单已复制（含本平台链接），去粘贴分享吧'); }

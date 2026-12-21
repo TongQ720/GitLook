@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Repo } from '../lib/github';
 import { fmtNum } from '../lib/github';
 import type { Guide } from '../lib/showcase';
+import { SITE_URL } from '../lib/site';
 
 interface Props {
   repo: Repo;
@@ -11,10 +12,9 @@ interface Props {
   toast: (msg: string) => void;
 }
 
-/** 本平台项目页深链接：当前站点 + hash 路由，微信/抖音里点开直达本平台 */
+/** 本平台项目页深链接：镜像基址 + hash 路由，微信/抖音里点开直达本平台（国内直连） */
 export function platformLink(full: string): string {
-  const base = location.origin + location.pathname;
-  return `${base}#/repo/${full}`;
+  return `${SITE_URL}#/repo/${full}`;
 }
 
 /** 剥离文案里一切 URL（含简介里夹带的 Discord/官网等裸域名链接），只保留本平台深链接 */
