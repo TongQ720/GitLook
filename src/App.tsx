@@ -9,6 +9,7 @@ import { store, toSaved, useStoreTick, type SavedRepo } from './lib/store';
 import Detail, { type DetailTab } from './components/Detail';
 import ShareSheet, { platformLink } from './components/ShareSheet';
 import ShareAppSheet from './components/ShareAppSheet';
+import FeedbackSheet from './components/FeedbackSheet';
 import { buildGuide } from './lib/showcase';
 
 type Route =
@@ -491,6 +492,7 @@ function Me({ toast }: { toast: (m: string) => void }) {
   const [token, setTokenState] = useState(getToken());
   const [canInstall, setCanInstall] = useState(!!deferredInstall);
   const [shareApp, setShareApp] = useState(false);
+  const [feedback, setFeedback] = useState(false);
   useStoreTick();
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
@@ -517,6 +519,12 @@ function Me({ toast }: { toast: (m: string) => void }) {
           <small>发正式版链接，朋友点开就能刷、能装到桌面</small>
         </button>
         {shareApp && <ShareAppSheet onClose={() => setShareApp(false)} toast={toast} />}
+
+        <button className="btn-feedback" onClick={() => setFeedback(true)}>
+          💬 反馈问题
+          <small>功能建议 / 报错 / 内容问题，作者第一时间收到</small>
+        </button>
+        {feedback && <FeedbackSheet onClose={() => setFeedback(false)} toast={toast} />}
 
         <div className="me-sec">安装到桌面（当 App 用）</div>
         {standalone ? (

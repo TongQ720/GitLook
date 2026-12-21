@@ -186,3 +186,15 @@ img { max-width: 100%; }
 /* 离线快照提示 */
 .offline-tip { margin: 12px 14px 0; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 14px; padding: 11px 14px; font-size: 13.5px; line-height: 1.7; color: #1e40af; display: flex; gap: 10px; align-items: center; }
 .offline-tip button { margin-left: auto; flex: 0 0 auto; color: var(--red); font-weight: 700; font-size: 13.5px; }
+
+/* 用户反馈 */
+.btn-feedback { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; margin-top: 14px; padding: 15px 18px; border-radius: 18px; background: var(--bg); border: 1.5px solid var(--line); color: #1c1f24; font-size: 16.5px; font-weight: 800; }
+.btn-feedback small { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.feedback-privacy { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 14px; padding: 12px 14px; font-size: 13.5px; line-height: 1.7; color: #7c2d12; margin: 0 0 18px; }
+.feedback-label { font-size: 13.5px; font-weight: 700; color: #33373e; margin: 16px 0 8px; }
+.feedback-label .req { color: var(--red); }
+.feedback-types { display: flex; flex-wrap: wrap; gap: 8px; }
+.feedback-textarea, .feedback-input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14.5px; font-family: inherit; outline: none; box-sizing: border-box; }
+.feedback-textarea { resize: vertical; line-height: 1.7; }
+.feedback-device { color: var(--muted); font-size: 13.5px; line-height: 1.7; margin: 0; }
+.feedback-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
