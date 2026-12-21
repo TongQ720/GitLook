@@ -63,7 +63,7 @@ async function makeShareCard(repo: Repo, guide: Guide, cover: string | null): Pr
     } catch { /* 图加载失败留深色底 */ }
   }
   // 红色标签 + Star
-  ctx.fillStyle = '#1d4ed8';
+  ctx.fillStyle = '#14161a';
   roundRect(ctx, 36, 466, 150, 44, 22); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = '600 24px sans-serif'; ctx.textBaseline = 'middle';
   ctx.fillText('开源项目', 62, 489);
@@ -82,7 +82,7 @@ async function makeShareCard(repo: Repo, guide: Guide, cover: string | null): Pr
   ctx.beginPath(); ctx.moveTo(36, H - 128); ctx.lineTo(W - 36, H - 128); ctx.stroke();
   ctx.fillStyle = '#33373e'; ctx.font = '600 26px sans-serif';
   ctx.fillText(`${repo.owner.login} · ${repo.language || '开源'} · Fork ${fmtNum(repo.forks_count)}`, 36, H - 88);
-  ctx.fillStyle = '#1d4ed8'; ctx.font = '700 25px sans-serif';
+  ctx.fillStyle = '#14161a'; ctx.font = '700 25px sans-serif';
   ctx.fillText('GitLook · 看效果图和中文导读，发现开源项目', 36, H - 44);
   return canvas.toDataURL('image/png');
 }

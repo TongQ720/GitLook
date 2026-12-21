@@ -75,8 +75,8 @@ async function makeAppCard(): Promise<string> {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#041b4d');
-  grad.addColorStop(1, '#1d4ed8');
+  grad.addColorStop(0, '#2b2f36');
+  grad.addColorStop(1, '#000000');
   ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
 
   // 图标
@@ -164,7 +164,7 @@ export default function ShareAppSheet({ onClose, toast }: Props) {
             <span className="ball" style={{ background: '#f4845f' }}>↗</span>系统分享<small>选微信等 App</small>
           </button>
           <button className="share-opt" onClick={() => copy(APP_URL, '正式版链接已复制')}>
-            <span className="ball" style={{ background: '#1d4ed8' }}>🔗</span>复制链接<small>正式版地址</small>
+            <span className="ball" style={{ background: '#14161a' }}>🔗</span>复制链接<small>正式版地址</small>
           </button>
           <button className="share-opt" onClick={saveCard}>
             <span className="ball" style={{ background: '#7c3aed' }}>⬇</span>保存分享卡<small>带二维码图片</small>

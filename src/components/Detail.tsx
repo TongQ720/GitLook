@@ -6,7 +6,7 @@ import {
   fmtNum, fmtBytes, timeAgo, RateLimitError,
   type Repo, type TreeItem, type Commit,
 } from '../lib/github';
-import { buildGuide, buildShowcase, illustratedCover, resolveImg, stripUrls, type Guide, type Showcase } from '../lib/showcase';
+import { buildGuide, buildShowcase, illustratedCover, imgFallback, resolveImg, resolveLink, resolveSrcset, stripUrls, type Guide, type Showcase } from '../lib/showcase';
 import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
@@ -317,16 +317,55 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
     } finally { setLoading(false); }
   }, [cur.path, repo.full_name, toast]);
 
+  const mdRef = useRef<HTMLDivElement>(null);
   const html = useMemo(() => {
     if (!cur.text) return '';
     const baseDir = cur.path.includes('/') ? cur.path.slice(0, cur.path.lastIndexOf('/')) : '';
-    let md = cur.text;
-    // 相对图片 → raw 地址
-    md = md.replace(/!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)/g, (_m, alt, src, rest) =>
-      `![${alt}](${resolveImg(src, repo.full_name, branch, baseDir)}${rest})`);
-    const raw = marked.parse(md, { async: false }) as string;
-    return DOMPurify.sanitize(raw, { ADD_ATTR: ['target'] });
+    const raw = marked.parse(cur.text, { async: false }) as string;
+    const clean = DOMPurify.sanitize(raw, {
+      ADD_TAGS: ['picture', 'source'],
+      ADD_ATTR: ['target', 'srcset', 'media', 'data-fallback', 'loading', 'referrerpolicy'],
+    });
+    // 统一改写相对地址：Markdown img / HTML img / srcset / picture source / 相对链接
+    const doc = new DOMParser().parseFromString(clean, 'text/html');
+    doc.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src');
+      if (src) {
+        const abs = resolveImg(src, repo.full_name, branch, baseDir);
+        img.setAttribute('src', abs);
+        const fb = imgFallback(abs);
+        if (fb) img.setAttribute('data-fallback', fb);
+      }
+      const ss = img.getAttribute('srcset');
+      if (ss) img.setAttribute('srcset', resolveSrcset(ss, repo.full_name, branch, baseDir));
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('referrerpolicy', 'no-referrer');
+    });
+    doc.querySelectorAll('source[srcset]').forEach((el) => {
+      el.setAttribute('srcset', resolveSrcset(el.getAttribute('srcset') || '', repo.full_name, branch, baseDir));
+    });
+    doc.querySelectorAll('a[href]').forEach((a) => {
+      a.setAttribute('href', resolveLink(a.getAttribute('href') || '', repo.full_name, branch, baseDir));
+    });
+    return doc.body.innerHTML;
   }, [cur, repo.full_name, branch]);
+
+  // 图片加载失败：自动换备用域名重试一次
+  useEffect(() => {
+    const root = mdRef.current;
+    if (!root) return;
+    const onErr = (e: Event) => {
+      const img = e.target as HTMLImageElement;
+      const fb = img.dataset?.fallback;
+      if (img.tagName === 'IMG' && fb && img.src !== fb) {
+        img.removeAttribute('srcset');
+        img.src = fb;
+        delete img.dataset.fallback;
+      }
+    };
+    root.addEventListener('error', onErr, true);
+    return () => root.removeEventListener('error', onErr, true);
+  }, [html]);
 
   const onClick = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest('a');
@@ -368,7 +407,7 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
         )}
         {loading && ' · 加载中…'}
       </div>
-      <div className="markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="markdown" ref={mdRef} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
     </>
   );
 }

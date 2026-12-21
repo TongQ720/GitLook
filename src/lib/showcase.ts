@@ -52,22 +52,57 @@ export function fallbackTitle(repo: Repo): string {
 const BAD = /(shields\.io|badge|badgen|codecov|coveralls|travis|circleci|appveyor|star-history|contrib|avatar|logo|icon|favicon|sponsor|opencollective|patreon|buymeacoffee|ko-fi|discord|gitter|slack|twitter|license|npmjs|pypi|docker.*pull|download.*count|visitor|hits\.|forthebadge|awesome\.re|gitpod|gitbook\.com.*badge)/i;
 const GOOD = /(screenshot|screen-shot|demo|preview|showcase|example|ui|interface|app|window|main|hero|banner|cover|gallery|result|output|before|after)/i;
 
+/** 相对路径 → 仓库内绝对路径（处理 ./ ../ 与根相对 /，保留 ?query/#hash） */
+export function repoPath(src: string, baseDir = ''): string {
+  const m = src.match(/^([^?#]*)([?#].*)?$/);
+  const path = decodeURIComponent(m?.[1] || '');
+  const suffix = m?.[2] || '';
+  const joined = path.startsWith('/') ? path.slice(1)
+    : (baseDir ? baseDir.replace(/\/?$/, '/') : '') + path.replace(/^\.\//, '');
+  const parts: string[] = [];
+  for (const seg of joined.split('/')) {
+    if (seg === '..') parts.pop();
+    else if (seg && seg !== '.') parts.push(seg);
+  }
+  return parts.map(encodeURIComponent).join('/') + suffix;
+}
+
 export function resolveImg(src: string, full: string, branch: string, baseDir = ''): string {
+  if (!src || /^(data:|blob:)/i.test(src)) return src;
   if (/^https?:\/\//i.test(src)) {
-    // github.com/.../blob/... 转 raw
-    const m = src.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([^/]+)\/(.+)$/);
+    const m = src.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/);
     if (m) return `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`;
     return src;
   }
   if (src.startsWith('//')) return 'https:' + src;
-  const clean = (baseDir ? baseDir.replace(/\/?$/, '/') : '') + src.replace(/^\.\//, '').replace(/^\//, '');
-  // 处理 ../
-  const parts: string[] = [];
-  for (const p of clean.split('/')) {
-    if (p === '..') parts.pop();
-    else if (p !== '.') parts.push(p);
-  }
-  return `https://raw.githubusercontent.com/${full}/${branch}/${parts.join('/')}`;
+  return `https://raw.githubusercontent.com/${full}/${branch}/${repoPath(src, baseDir)}`;
+}
+
+/** README 相对链接 → GitHub blob 地址（.md 由点击处理转应用内打开） */
+export function resolveLink(href: string, full: string, branch: string, baseDir = ''): string {
+  if (!href || /^(https?:|mailto:|tel:|#)/i.test(href)) return href;
+  if (href.startsWith('//')) return 'https:' + href;
+  return `https://github.com/${full}/blob/${branch}/${repoPath(href, baseDir)}`;
+}
+
+/** 图片备用域名：raw.githubusercontent.com ↔ github.com/.../raw/ */
+export function imgFallback(src: string): string | null {
+  const raw = src.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/);
+  if (raw) return `https://github.com/${raw[1]}/raw/${raw[2]}/${raw[3]}`;
+  const gh = src.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/raw\/([^/]+)\/(.+)$/);
+  if (gh) return `https://raw.githubusercontent.com/${gh[1]}/${gh[2]}/${gh[3]}`;
+  return null;
+}
+
+/** srcset 逐项解析相对路径 */
+export function resolveSrcset(srcset: string, full: string, branch: string, baseDir = ''): string {
+  if (/data:/i.test(srcset)) return srcset;
+  return srcset.split(',').map((part) => {
+    const t = part.trim();
+    if (!t) return t;
+    const [url, ...desc] = t.split(/\s+/);
+    return [resolveImg(url, full, branch, baseDir), ...desc].join(' ');
+  }).join(', ');
 }
 
 /** 从 README 提取效果图：过滤徽章/logo，按文件名与位置打分，取最明显的 1-2 张 */

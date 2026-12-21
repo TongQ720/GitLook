@@ -162,7 +162,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
       <nav className="bottomnav">
         {items.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic"><Icon name={ic} size={24} /></span>{label}
+            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span>{label}
           </button>
         ))}
         <button className="plus" onClick={() => setAddOpen(true)} aria-label="添加项目">
@@ -170,7 +170,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
         </button>
         {items2.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic"><Icon name={ic} size={24} /></span>{label}
+            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span>{label}
           </button>
         ))}
       </nav>
