@@ -267,6 +267,50 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
   );
 }
 
+// 识别多语言 README 链接簇：当前语言黑胶囊、可切换语言灰下划线，上方加提示胶囊
+function markLanguageRow(doc: Document, curPath: string) {
+  const isLangLink = (a: Element) => {
+    const href = decodeURIComponent(a.getAttribute('href') || '').split('#')[0];
+    return /(^|\/)readme([._-][\w-]+)?\.md$/i.test(href);
+  };
+  let best: Element | null = null;
+  doc.querySelectorAll('p, sub, div, li, center').forEach((el) => {
+    const links = Array.from(el.querySelectorAll('a[href]')).filter(isLangLink);
+    if (links.length < 3) return;
+    // 取最内层容器，避免把整页大 div 误判
+    const inner = Array.from(el.children).some(
+      (c) => Array.from(c.querySelectorAll('a[href]')).filter(isLangLink).length >= 3);
+    if (!inner) best = el;
+  });
+  if (!best) return;
+  const row = best as Element;
+  row.classList.add('lang-row');
+  Array.from(row.querySelectorAll('a[href]')).filter(isLangLink).forEach((a) => {
+    const href = decodeURIComponent(a.getAttribute('href') || '').split('#')[0];
+    if (href.endsWith('/' + curPath) || href === curPath) {
+      const span = doc.createElement('span');
+      span.className = 'lang-current';
+      span.textContent = a.textContent;
+      a.replaceWith(span);
+    } else {
+      a.classList.add('lang-link');
+    }
+  });
+  // 当前语言常写成加粗纯文本（如 **English**），换成黑胶囊
+  row.querySelectorAll('strong, b').forEach((s) => {
+    if (s.querySelector('a') || (s.textContent || '').trim().length > 30) return;
+    const span = doc.createElement('span');
+    span.className = 'lang-current';
+    span.textContent = s.textContent;
+    s.replaceWith(span);
+  });
+  const hint = doc.createElement('div');
+  hint.className = 'lang-hint';
+  hint.textContent = '这里可以更换语言 👇';
+  const anchor = row.closest('p') || row;
+  anchor.parentNode?.insertBefore(hint, anchor);
+}
+
 // ---------- README（完整原文，多语言/文档链接应用内切换） ----------
 function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toast, offline }: {
   repo: Repo; branch: string; initialText: string; initialPath: string;
@@ -347,6 +391,7 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
     doc.querySelectorAll('a[href]').forEach((a) => {
       a.setAttribute('href', resolveLink(a.getAttribute('href') || '', repo.full_name, branch, baseDir));
     });
+    markLanguageRow(doc, cur.path);
     return doc.body.innerHTML;
   }, [cur, repo.full_name, branch]);
 
@@ -361,6 +406,12 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
         img.removeAttribute('srcset');
         img.src = fb;
         delete img.dataset.fallback;
+      } else if (img.tagName === 'IMG' && img.alt && (img.closest('a') || /shields\.io|badge/i.test(img.src))) {
+        // 徽章图加载失败：用 alt 文字做成按钮样式，不露破图
+        const span = document.createElement('span');
+        span.className = 'badge-fallback';
+        span.textContent = img.alt;
+        img.replaceWith(span);
       }
     };
     root.addEventListener('error', onErr, true);
