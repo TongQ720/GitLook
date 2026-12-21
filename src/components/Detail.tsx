@@ -1,0 +1,440 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import {
+  getRepo, getReadme, getFileText, listDir, listCommits,
+  fmtNum, fmtBytes, timeAgo, RateLimitError,
+  type Repo, type TreeItem, type Commit,
+} from '../lib/github';
+import { buildGuide, buildShowcase, resolveImg, type Guide, type Showcase } from '../lib/showcase';
+import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
+import { store, toSaved, useStoreTick } from '../lib/store';
+import ShareSheet from './ShareSheet';
+
+export type DetailTab = 'main' | 'readme' | 'code' | 'activity';
+
+interface Props {
+  full: string;
+  tab: DetailTab;
+  filePath?: string;
+  go: (hash: string) => void;
+  toast: (msg: string) => void;
+}
+
+export default function Detail({ full, tab, filePath, go, toast }: Props) {
+  const [repo, setRepo] = useState<Repo | null>(null);
+  const [readme, setReadme] = useState('');
+  const [readmePath, setReadmePath] = useState('README.md');
+  const [branch, setBranch] = useState('main');
+  const [error, setError] = useState('');
+  const [offline, setOffline] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [share, setShare] = useState(false);
+  useStoreTick();
+
+  useEffect(() => {
+    let alive = true;
+    // 深链接直达：先用内置快照渲染详情（导读立即可见），再拉最新数据覆盖；
+    // GitHub 连不上时保留快照 + 离线提示，不整页报错。
+    const snap = getSnapshotRepo(full);
+    setRepo(snap); setBranch(snap?.default_branch || 'main');
+    setReadme(''); setError(''); setOffline(false);
+    (async () => {
+      try {
+        const r = await getRepo(full);
+        if (!alive) return;
+        setRepo(r); setBranch(r.default_branch); setOffline(false);
+        store.pushHistory(full);
+        const rm = await getReadme(full).catch(() => ({ text: '', path: 'README.md', branch: r.default_branch }));
+        if (!alive) return;
+        setReadme(rm.text); setReadmePath(rm.path); setBranch(rm.branch || r.default_branch);
+      } catch (e) {
+        if (!alive) return;
+        if (snap) { setOffline(true); return; }
+        setError(e instanceof RateLimitError
+          ? `GitHub API 限流了${e.resetAt ? `，约 ${new Date(e.resetAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 恢复` : ''}。可在「我的」里填自己的 GitHub Token 提高限额。`
+          : '项目加载失败，请检查网络后重试。');
+      }
+    })();
+    window.scrollTo(0, 0);
+    return () => { alive = false; };
+  }, [full, nonce]);
+
+  useEffect(() => { if (repo) window.scrollTo(0, 0); }, [repo, tab]);
+
+  const guide: Guide | null = useMemo(() => (repo ? buildGuide(repo, readme) : null), [repo, readme]);
+  const showcase: Showcase | null = useMemo(() => {
+    if (!repo) return null;
+    const s = buildShowcase(repo, readme, branch, readmePath);
+    // 离线/无 README 时用快照封面（GitHub 社交预览图）顶上，加载失败由图片 onError 兜底
+    const snapCover = (repo as { cover?: string }).cover;
+    if (!readme && snapCover) return { images: [snapCover], kind: 'readme', label: '项目预览图' };
+    return s;
+  }, [repo, readme, branch, readmePath]);
+
+  if (error) return (
+    <div className="page">
+      <Head name={full.split('/')[1] || full} go={go} />
+      <div className="state"><div className="big">😵</div>{error}<br />
+        <button className="btn-red" style={{ marginTop: 14 }} onClick={() => setNonce((n) => n + 1)}>重试</button></div>
+    </div>
+  );
+  if (!repo || !guide || !showcase) return (
+    <div className="page">
+      <Head name={full.split('/')[1] || full} go={go} />
+      <div className="state"><div className="big">⏳</div>正在加载项目…</div>
+    </div>
+  );
+
+  const cover = showcase.images[0] || `https://opengraph.githubassets.com/1/${repo.full_name}`;
+
+  return (
+    <div className="page">
+      <Head name={repo.name} go={go} ghUrl={repo.html_url} />
+      {offline && (
+        <div className="offline-tip">
+          <span>📡 网络连不上 GitHub，先看精选快照（{SNAPSHOT_DATE} 数据，可能不是最新），导读可正常看。</span>
+          <button onClick={() => setNonce((n) => n + 1)}>重试刷新</button>
+        </div>
+      )}
+      {tab === 'main' && (
+        <MainView repo={repo} guide={guide} showcase={showcase} go={go} toast={toast} onShare={() => setShare(true)} />
+      )}
+      {tab !== 'main' && (
+        <>
+          <div className="subtabs">
+            {([['readme', 'README'], ['code', '源码'], ['activity', '动态']] as Array<[DetailTab, string]>).map(([t, label]) => (
+              <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(`#/repo/${full}/${t}`)}>{label}</button>
+            ))}
+          </div>
+          {tab === 'readme' && (
+            <ReadmeView repo={repo} branch={branch} initialText={readme} initialPath={readmePath} filePath={filePath} go={go} toast={toast} offline={offline} />
+          )}
+          {tab === 'code' && <CodeView repo={repo} filePath={filePath} go={go} toast={toast} />}
+          {tab === 'activity' && <ActivityView repo={repo} />}
+        </>
+      )}
+      {share && <ShareSheet repo={repo} guide={guide} cover={cover} onClose={() => setShare(false)} toast={toast} />}
+    </div>
+  );
+}
+
+function Head({ name, go, ghUrl }: { name: string; go: (h: string) => void; ghUrl?: string }) {
+  return (
+    <div className="detail-head">
+      <button className="back" onClick={() => (history.length > 1 ? history.back() : go('#/'))}>←</button>
+      <span className="name">{name}</span>
+      {ghUrl && <a className="gh-pill" href={ghUrl} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>}
+    </div>
+  );
+}
+
+function MainView({ repo, guide, showcase, go, toast, onShare }: {
+  repo: Repo; guide: Guide; showcase: Showcase;
+  go: (h: string) => void; toast: (m: string) => void; onShare: () => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [note, setNote] = useState(store.getNote(repo.full_name));
+  const trackRef = useRef<HTMLDivElement>(null);
+  useStoreTick();
+
+  const fav = store.has('favorites', repo.full_name);
+  const liked = store.has('likes', repo.full_name);
+  const following = store.follows.includes(repo.owner.login);
+
+  return (
+    <>
+      {showcase.images.length > 0 && (
+        <div className="showcase">
+          <div className="track" ref={trackRef} onScroll={() => {
+            const el = trackRef.current;
+            if (el) setIdx(Math.round(el.scrollLeft / el.clientWidth));
+          }}>
+            {showcase.images.map((src, i) => (
+              <div className="slide" key={i} onClick={() => setLightbox(src)}>
+                <img src={src} alt="项目效果图" loading={i ? 'lazy' : 'eager'}
+                  onError={(e) => { (e.currentTarget.closest('.slide') as HTMLElement | null)?.style.setProperty('display', 'none'); }} />
+              </div>
+            ))}
+          </div>
+          <span className="tag">{showcase.label}</span>
+          {showcase.images.length > 1 && <span className="dots">{idx + 1} / {showcase.images.length}</span>}
+        </div>
+      )}
+      <div className="detail-body">
+        <h1>{guide.title}</h1>
+        <p className="guide-one">{guide.one}</p>
+        {guide.features.length > 0 && (
+          <ul className="guide-feats">{guide.features.map((f, i) => <li key={i}>{f}</li>)}</ul>
+        )}
+        <div className="guide-aud">👥 适合谁：{guide.audience}</div>
+        <div className="guide-src">
+          {guide.source === 'curated' ? '中文导读 · 精选整理' : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
+        </div>
+
+        <div className="tags">
+          <span className="hot">开源项目</span>
+          {(repo.topics || []).slice(0, 8).map((t) => <span key={t}>{t}</span>)}
+        </div>
+
+        <div className="author-row">
+          <a href={repo.owner.html_url} target="_blank" rel="noreferrer" title="打开作者 GitHub 主页核对身份">
+            <img src={repo.owner.avatar_url} alt={repo.owner.login} />
+          </a>
+          <a href={repo.owner.html_url} target="_blank" rel="noreferrer">{repo.owner.login}</a>
+          <span style={{ color: 'var(--muted)' }}>· {timeAgo(repo.pushed_at)}</span>
+          <button className={`follow ${following ? 'on' : ''}`} onClick={() => {
+            const on = store.toggleFollow(repo.owner.login);
+            toast(on ? `已关注 ${repo.owner.login}，新项目会出现在「关注」` : '已取消关注');
+          }}>{following ? '已关注' : '关注作者'}</button>
+        </div>
+
+        <div className="facts">
+          {repo.language && <span>语言 <b>{repo.language}</b></span>}
+          {repo.license?.spdx_id && <span>⚖ {repo.license.spdx_id}</span>}
+          <span>⑂ Fork {fmtNum(repo.forks_count)}</span>
+          <span>Issues {fmtNum(repo.open_issues_count)}</span>
+        </div>
+
+        <div className="star-bar"><span>⭐ GitHub Star</span><span>{repo.stargazers_count.toLocaleString()}</span></div>
+
+        <button className="menu-row" onClick={() => go(`#/repo/${repo.full_name}/code`)}>
+          <span>{'</>'} 浏览源码与动态</span><span className="arr">›</span>
+        </button>
+        <button className="menu-row" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>
+          <span>📖 阅读完整 README</span><span className="arr">›</span>
+        </button>
+
+        <div className="clone-row">
+          <code>git clone https://github.com/{repo.full_name}.git</code>
+          <button onClick={async () => {
+            try { await navigator.clipboard.writeText(`git clone https://github.com/${repo.full_name}.git`); toast('克隆命令已复制'); }
+            catch { toast('复制失败'); }
+          }}>复制</button>
+        </div>
+      </div>
+
+      <div className="detail-actions">
+        <input className="note-input" placeholder="写点笔记…" value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => { store.setNote(repo.full_name, note.trim()); if (note.trim()) toast('笔记已保存到本机'); }} />
+        <button className={`act ${liked ? 'on' : ''}`} onClick={() => {
+          const on = store.toggle('likes', toSaved(repo));
+          toast(on ? '已喜欢' : '已取消喜欢');
+        }}><span className="ic">{liked ? '❤️' : '🤍'}</span>喜欢</button>
+        <button className={`act ${fav ? 'on' : ''}`} onClick={() => {
+          const on = store.toggle('favorites', toSaved(repo));
+          toast(on ? '已收藏' : '已取消收藏');
+        }}><span className="ic">{fav ? '🔖' : '🏷️'}</span>收藏</button>
+        <button className="act" onClick={onShare}><span className="ic">↗️</span>分享</button>
+      </div>
+
+      {lightbox && (
+        <div className="lightbox" onClick={() => setLightbox(null)}>
+          <button className="close">✕</button>
+          <img src={lightbox} alt="效果图大图" />
+        </div>
+      )}
+    </>
+  );
+}
+
+// ---------- README（完整原文，多语言/文档链接应用内切换） ----------
+function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toast, offline }: {
+  repo: Repo; branch: string; initialText: string; initialPath: string;
+  filePath?: string; go: (h: string) => void; toast: (m: string) => void; offline?: boolean;
+}) {
+  const [stack, setStack] = useState<Array<{ path: string; text: string }>>(
+    () => [{ path: initialPath, text: initialText }]);
+  const [loading, setLoading] = useState(false);
+  const cur = stack[stack.length - 1];
+
+  useEffect(() => {
+    if (initialText && stack.length === 1 && !stack[0].text) {
+      setStack([{ path: initialPath, text: initialText }]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialText]);
+
+  useEffect(() => {
+    if (!filePath || filePath === cur.path) return;
+    let alive = true;
+    setLoading(true);
+    getFileText(repo.full_name, filePath)
+      .then((text) => { if (alive) setStack((s) => [...s, { path: filePath, text }]); })
+      .catch(() => toast('该文档加载失败'))
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filePath]);
+
+  const openInternal = useCallback(async (target: string) => {
+    const clean = target.split('#')[0];
+    if (!clean) return;
+    const baseDir = cur.path.includes('/') ? cur.path.slice(0, cur.path.lastIndexOf('/')) : '';
+    const joined = clean.startsWith('/') ? clean.slice(1) : (baseDir ? `${baseDir}/${clean}` : clean);
+    const parts: string[] = [];
+    for (const p of joined.split('/')) {
+      if (p === '..') parts.pop();
+      else if (p !== '.') parts.push(p);
+    }
+    const path = parts.join('/');
+    setLoading(true);
+    try {
+      const text = await getFileText(repo.full_name, path);
+      setStack((s) => [...s, { path, text }]);
+      window.scrollTo(0, 0);
+    } catch {
+      toast('该文档加载失败，已为你保留当前页');
+    } finally { setLoading(false); }
+  }, [cur.path, repo.full_name, toast]);
+
+  const html = useMemo(() => {
+    if (!cur.text) return '';
+    const baseDir = cur.path.includes('/') ? cur.path.slice(0, cur.path.lastIndexOf('/')) : '';
+    let md = cur.text;
+    // 相对图片 → raw 地址
+    md = md.replace(/!\[([^\]]*)\]\(([^)\s]+)([^)]*)\)/g, (_m, alt, src, rest) =>
+      `![${alt}](${resolveImg(src, repo.full_name, branch, baseDir)}${rest})`);
+    const raw = marked.parse(md, { async: false }) as string;
+    return DOMPurify.sanitize(raw, { ADD_ATTR: ['target'] });
+  }, [cur, repo.full_name, branch]);
+
+  const onClick = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest('a');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (href.startsWith('#')) {
+      e.preventDefault();
+      const id = decodeURIComponent(href.slice(1));
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    // 仓库内 .md 链接（含多语言 README）应用内打开
+    const ghBlob = href.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/[^/]+\/(.+\.md)(#.*)?$/i);
+    if (ghBlob && ghBlob[1].toLowerCase() === repo.full_name.toLowerCase()) {
+      e.preventDefault(); openInternal('/' + ghBlob[2]); return;
+    }
+    if (/\.md(#.*)?$/i.test(href) && !/^https?:\/\//i.test(href)) {
+      e.preventDefault(); openInternal(href); return;
+    }
+    if (/^https?:\/\//i.test(href)) {
+      e.preventDefault();
+      window.open(href, '_blank', 'noopener');
+    }
+  };
+
+  if (!cur.text && !loading) return (
+    <div className="empty-note">{offline
+      ? '当前连不上 GitHub，README 暂时加载不了；先看详情页的中文导读，网络恢复后点上方「重试刷新」。'
+      : '这个项目没有 README。'}</div>
+  );
+  return (
+    <>
+      <div className="readme-meta">
+        {stack.length > 1 ? (
+          <>当前文件 {cur.path} · <button style={{ color: 'var(--red)', fontWeight: 600 }}
+            onClick={() => setStack((s) => s.slice(0, -1))}>返回上一版</button></>
+        ) : (
+          <>README 完整原文 · 共 {cur.text.length.toLocaleString()} 字，未精简</>
+        )}
+        {loading && ' · 加载中…'}
+      </div>
+      <div className="markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+    </>
+  );
+}
+
+// ---------- 源码 ----------
+function CodeView({ repo, filePath, go, toast }: {
+  repo: Repo; filePath?: string; go: (h: string) => void; toast: (m: string) => void;
+}) {
+  const [dir, setDir] = useState('');
+  const [items, setItems] = useState<TreeItem[] | null>(null);
+  const [fileText, setFileText] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setItems(null); setError('');
+    listDir(repo.full_name, dir)
+      .then((d) => { if (alive) setItems(d); })
+      .catch(() => { if (alive) setError('目录加载失败（可能触发 API 限流）'); });
+    return () => { alive = false; };
+  }, [repo.full_name, dir]);
+
+  useEffect(() => {
+    if (!filePath) { setFileText(null); return; }
+    let alive = true;
+    getFileText(repo.full_name, filePath)
+      .then((t) => { if (alive) setFileText(t.slice(0, 200_000)); })
+      .catch(() => toast('文件加载失败'));
+    return () => { alive = false; };
+  }, [filePath, repo.full_name, toast]);
+
+  if (filePath && fileText != null) {
+    const isMd = /\.md$/i.test(filePath);
+    return (
+      <div className="file-view">
+        <div className="readme-meta" style={{ padding: '0 0 10px' }}>
+          {filePath} · <button style={{ color: 'var(--red)', fontWeight: 600 }}
+            onClick={() => go(`#/repo/${repo.full_name}/code`)}>返回目录</button>
+          {isMd && <> · <button style={{ color: 'var(--red)', fontWeight: 600 }}
+            onClick={() => go(`#/repo/${repo.full_name}/readme?path=${encodeURIComponent(filePath)}`)}>渲染阅读</button></>}
+        </div>
+        <pre>{fileText}</pre>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ paddingBottom: 110 }}>
+      <div className="readme-meta">
+        {dir ? (
+          <><button style={{ color: 'var(--red)', fontWeight: 600 }}
+            onClick={() => setDir(dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '')}>← 上一级</button>
+            {' '}/ {dir}</>
+        ) : `根目录 · ${repo.default_branch} 分支`}
+      </div>
+      {error && <div className="empty-note">{error}</div>}
+      {!items && !error && <div className="state">加载目录中…</div>}
+      {items?.map((it) => (
+        <button key={it.path} className="file-row" onClick={() => {
+          if (it.type === 'dir') setDir(it.path);
+          else go(`#/repo/${repo.full_name}/code?path=${encodeURIComponent(it.path)}`);
+        }}>
+          <span>{it.type === 'dir' ? '📁' : '📄'}</span>
+          <span>{it.name}</span>
+          <span className="sz">{it.type === 'file' ? fmtBytes(it.size) : '›'}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------- 动态 ----------
+function ActivityView({ repo }: { repo: Repo }) {
+  const [commits, setCommits] = useState<Commit[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    listCommits(repo.full_name)
+      .then((c) => { if (alive) setCommits(c); })
+      .catch(() => { if (alive) setError('动态加载失败（可能触发 API 限流）'); });
+    return () => { alive = false; };
+  }, [repo.full_name]);
+  if (error) return <div className="empty-note">{error}</div>;
+  if (!commits) return <div className="state">加载动态中…</div>;
+  return (
+    <div style={{ paddingBottom: 110 }}>
+      <div className="readme-meta">最近提交</div>
+      {commits.map((c) => (
+        <div className="commit" key={c.sha}>
+          <div className="msg">{c.message}</div>
+          <div className="sub">{c.author} · {c.date ? new Date(c.date).toLocaleDateString('zh-CN') : ''} · {c.sha}</div>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+*.local
+.DS_Store
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+
+# 图标 PNG 由 public/icons/*.png.b64 解码还原，不直接入库
+public/icons/*.png
