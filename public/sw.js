@@ -3,7 +3,7 @@
  * GitHub API 不缓存（应用层自己做缓存与限流兜底）。
  * 新版本部署后，新的 sw.js 会触发 updatefound，页面提示用户刷新。
  */
-const VERSION = 'gitlook-v2';
+const VERSION = 'gitlook-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -39,6 +39,20 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
+
+  // 数据快照 network-first：拿到最新一小时快照，断网才用缓存
+  if (url.pathname.endsWith('/data/snapshot.json')) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(request, copy));
+          return res;
+        })
+        .catch(() => caches.match(request))
     );
     return;
   }

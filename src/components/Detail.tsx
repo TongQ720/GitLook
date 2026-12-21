@@ -6,8 +6,8 @@ import {
   fmtNum, fmtBytes, timeAgo, RateLimitError,
   type Repo, type TreeItem, type Commit,
 } from '../lib/github';
-import { buildGuide, buildShowcase, illustratedCover, imgFallback, resolveImg, resolveLink, resolveSrcset, stripUrls, type Guide, type Showcase } from '../lib/showcase';
-import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
+import { buildGuide, buildShowcase, illustratedCover, imgChain, chainAttr, nextImgSrc, resolveImg, resolveLink, resolveSrcset, stripUrls, type Guide, type Showcase } from '../lib/showcase';
+import { getSnapshotRepo, getSnapshotDetail, snapshotDate, ensureSnapshot, onSnapshotUpdate } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
 import Icon from './icons';
@@ -31,6 +31,8 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
   const [offline, setOffline] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [share, setShare] = useState(false);
+  const [, setSnapTick] = useState(0);
+  useEffect(() => { ensureSnapshot(); return onSnapshotUpdate(() => setSnapTick((n) => n + 1)); }, []);
   useStoreTick();
 
   useEffect(() => {
@@ -38,7 +40,7 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
     // 深链接直达：先用内置快照渲染详情（导读立即可见），再拉最新数据覆盖；
     // GitHub 连不上时保留快照 + 离线提示，不整页报错。
     const snap = getSnapshotRepo(full);
-    setRepo(snap); setBranch(snap?.default_branch || 'main');
+    setRepo((prev) => snap || prev); setBranch(snap?.default_branch || 'main');
     setReadme(''); setError(''); setOffline(false);
     (async () => {
       // 仓库信息与 README 独立拉取：API 限流时 README 还能走 raw 文本，不整页空白
@@ -68,15 +70,21 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
 
   useEffect(() => { if (repo) window.scrollTo(0, 0); }, [repo, tab]);
 
-  const guide: Guide | null = useMemo(() => (repo ? buildGuide(repo, readme) : null), [repo, readme]);
+  const snapDetail = getSnapshotDetail(full);
+  const guide: Guide | null = useMemo(
+    () => (repo ? buildGuide(repo, readme || snapDetail?.readme_excerpt || '') : null),
+    [repo, readme, snapDetail]);
   const showcase: Showcase | null = useMemo(() => {
     if (!repo) return null;
+    if (!readme && snapDetail?.images.length) {
+      return { images: snapDetail.images, kind: 'readme', label: '项目效果图 · 来自 README' };
+    }
     const s = buildShowcase(repo, readme, branch, readmePath);
     // 离线/无 README 时用快照封面（GitHub 社交预览图）顶上，加载失败由图片 onError 兜底
     const snapCover = (repo as { cover?: string }).cover;
     if (!readme && snapCover) return { images: [snapCover], kind: 'readme', label: '项目预览图' };
     return s;
-  }, [repo, readme, branch, readmePath]);
+  }, [repo, readme, branch, readmePath, snapDetail]);
 
   if (error) return (
     <div className="page">
@@ -99,7 +107,7 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
       <Head name={repo.name} go={go} ghUrl={repo.html_url} />
       {offline && (
         <div className="offline-tip">
-          <span>📡 网络连不上 GitHub，先看精选快照（{SNAPSHOT_DATE} 数据，可能不是最新），导读可正常看。</span>
+          <span>📡 先看数据快照（{snapshotDate()} 更新），导读和效果图可正常看，连上 GitHub 后自动刷新。</span>
           <button onClick={() => setNonce((n) => n + 1)}>重试刷新</button>
         </div>
       )}
@@ -114,7 +122,7 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
             ))}
           </div>
           {tab === 'readme' && (
-            <ReadmeView repo={repo} branch={branch} initialText={readme} initialPath={readmePath} filePath={filePath} go={go} toast={toast} offline={offline} />
+            <ReadmeView repo={repo} branch={branch} initialText={readme || snapDetail?.readme_excerpt || ''} initialPath={readmePath} filePath={filePath} go={go} toast={toast} offline={offline} excerptOnly={!readme && !!snapDetail?.readme_excerpt} />
           )}
           {tab === 'code' && <CodeView repo={repo} filePath={filePath} go={go} toast={toast} />}
           {tab === 'activity' && <ActivityView repo={repo} />}
@@ -167,7 +175,8 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
                 {/* 同图模糊放大填充背景，前景完整显示不裁切（替代黑边/cover 裁字） */}
                 <img className="slide-bg" src={src} alt="" aria-hidden loading={i ? 'lazy' : 'eager'} />
                 <img className="slide-fg" src={src} alt="项目效果图" loading={i ? 'lazy' : 'eager'}
-                  onError={() => setFailedImgs((f) => ({ ...f, [src]: true }))} />
+                  data-chain={chainAttr(src)}
+                  onError={(e) => { if (!nextImgSrc(e.target as HTMLImageElement)) setFailedImgs((f) => ({ ...f, [src]: true })); }} />
               </div>
             ))}
           </div>
@@ -215,7 +224,7 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
 
         <div className="author-row">
           <a href={repo.owner.html_url} target="_blank" rel="noreferrer" title="打开作者 GitHub 主页核对身份">
-            <img src={repo.owner.avatar_url} alt={repo.owner.login} />
+            <img src={repo.owner.avatar_url} alt={repo.owner.login} data-chain={chainAttr(repo.owner.avatar_url)} onError={(e) => nextImgSrc(e.target as HTMLImageElement)} />
           </a>
           <a href={repo.owner.html_url} target="_blank" rel="noreferrer">{repo.owner.login}</a>
           <span style={{ color: 'var(--muted)' }}>· {timeAgo(repo.pushed_at)}</span>
@@ -318,9 +327,9 @@ function markLanguageRow(doc: Document, curPath: string) {
 }
 
 // ---------- README（完整原文，多语言/文档链接应用内切换） ----------
-function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toast, offline }: {
+function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toast, offline, excerptOnly }: {
   repo: Repo; branch: string; initialText: string; initialPath: string;
-  filePath?: string; go: (h: string) => void; toast: (m: string) => void; offline?: boolean;
+  filePath?: string; go: (h: string) => void; toast: (m: string) => void; offline?: boolean; excerptOnly?: boolean;
 }) {
   const [stack, setStack] = useState<Array<{ path: string; text: string }>>(
     () => [{ path: initialPath, text: initialText }]);
@@ -374,7 +383,7 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
     const raw = marked.parse(cur.text, { async: false }) as string;
     const clean = DOMPurify.sanitize(raw, {
       ADD_TAGS: ['picture', 'source'],
-      ADD_ATTR: ['target', 'srcset', 'media', 'data-fallback', 'loading', 'referrerpolicy'],
+      ADD_ATTR: ['target', 'srcset', 'media', 'data-chain', 'loading', 'referrerpolicy'],
     });
     // 统一改写相对地址：Markdown img / HTML img / srcset / picture source / 相对链接
     const doc = new DOMParser().parseFromString(clean, 'text/html');
@@ -383,8 +392,7 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
       if (src) {
         const abs = resolveImg(src, repo.full_name, branch, baseDir);
         img.setAttribute('src', abs);
-        const fb = imgFallback(abs);
-        if (fb) img.setAttribute('data-fallback', fb);
+        img.setAttribute('data-chain', imgChain(abs).join('\n'));
       }
       const ss = img.getAttribute('srcset');
       if (ss) img.setAttribute('srcset', resolveSrcset(ss, repo.full_name, branch, baseDir));
@@ -407,11 +415,8 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
     if (!root) return;
     const onErr = (e: Event) => {
       const img = e.target as HTMLImageElement;
-      const fb = img.dataset?.fallback;
-      if (img.tagName === 'IMG' && fb && img.src !== fb) {
-        img.removeAttribute('srcset');
-        img.src = fb;
-        delete img.dataset.fallback;
+      if (img.tagName === 'IMG' && nextImgSrc(img)) {
+        // 已推进兜底链（jsDelivr / ghproxy / github raw）
       } else if (img.tagName === 'IMG' && img.alt && (img.closest('a') || /shields\.io|badge/i.test(img.src))) {
         // 徽章图加载失败：用 alt 文字做成按钮样式，不露破图
         const span = document.createElement('span');
@@ -459,6 +464,8 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
         {stack.length > 1 ? (
           <>当前文件 {cur.path} · <button style={{ color: 'var(--red)', fontWeight: 600 }}
             onClick={() => setStack((s) => s.slice(0, -1))}>返回上一版</button></>
+        ) : excerptOnly ? (
+          <>README 摘要（快照数据，连上 GitHub 后显示完整原文）</>
         ) : (
           <>README 完整原文 · 共 {cur.text.length.toLocaleString()} 字，未精简</>
         )}

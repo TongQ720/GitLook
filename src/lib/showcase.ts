@@ -94,6 +94,42 @@ export function imgFallback(src: string): string | null {
   return null;
 }
 
+/**
+ * 图片兜底链（国内不开 VPN）：原图 → jsDelivr CDN → ghproxy → github raw。
+ * jsDelivr 只对仓库内文件有效（单文件 ≤20MB）；头像/社交图走 ghproxy。
+ */
+export function imgChain(src: string): string[] {
+  if (!src || /^(data:|blob:)/i.test(src)) return [src];
+  const chain = [src];
+  const raw = src.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/);
+  const gh = src.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/raw\/([^/]+)\/(.+)$/);
+  const m = raw || gh;
+  if (m) {
+    chain.push(`https://cdn.jsdelivr.net/gh/${m[1]}@${m[2]}/${m[3]}`);
+    chain.push(`https://gh-proxy.com/https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`);
+    chain.push(`https://ghproxy.cn/https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`);
+    chain.push(`https://github.com/${m[1]}/raw/${m[2]}/${m[3]}`);
+  } else if (/^https:\/\/(avatars|opengraph)\.githubusercontent\.com\//.test(src)
+    || /^https:\/\/opengraph\.githubassets\.com\//.test(src)
+    || /^https:\/\/github\.com\/[^/]+\/[^/]+\/assets\//.test(src)) {
+    chain.push(`https://gh-proxy.com/${src}`);
+    chain.push(`https://ghproxy.cn/${src}`);
+  }
+  return [...new Set(chain)];
+}
+
+/** img onError 推进兜底链：还有下一档返回 true 并已换 src */
+export function nextImgSrc(img: HTMLImageElement): boolean {
+  const chain = (img.dataset.chain || '').split('\n').filter(Boolean);
+  const idx = Number(img.dataset.chainIdx || 0);
+  if (idx + 1 >= chain.length) return false;
+  img.dataset.chainIdx = String(idx + 1);
+  img.removeAttribute('srcset');
+  img.src = chain[idx + 1];
+  return true;
+}
+export const chainAttr = (src: string) => imgChain(src).join('\n');
+
 /** srcset 逐项解析相对路径 */
 export function resolveSrcset(srcset: string, full: string, branch: string, baseDir = ''): string {
   if (/data:/i.test(srcset)) return srcset;

@@ -1,1 +1,27 @@
-{"dependencies":{"dompurify":"^3.2.6","marked":"^15.0.12","react":"^19.1.0","react-dom":"^19.1.0"},"description":"看效果图和中文导读，发现开源项目","devDependencies":{"@types/react":"^19.1.0","@types/react-dom":"^19.1.0","@vitejs/plugin-react":"^4.4.1","typescript":"^5.8.3","vite":"^6.3.5"},"name":"gitlook","private":true,"scripts":{"build":"tsc -b && vite build","dev":"vite","preview":"vite preview","typecheck":"tsc -b"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "dompurify": "^3.2.6",
+    "marked": "^15.0.12",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "description": "看效果图和中文导读，发现开源项目",
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  },
+  "name": "gitlook",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "snapshot": "node scripts/snapshot.mjs"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

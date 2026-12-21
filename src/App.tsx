@@ -3,8 +3,8 @@ import {
   CHANNELS, searchRepos, trendingQuery, translateQuery, fmtNum, getToken, setToken,
   RateLimitError, type Repo,
 } from './lib/github';
-import { getCurated, illustratedCover, fallbackTitle, stripUrls } from './lib/showcase';
-import { SNAPSHOT_DATE, snapshotByChannel, snapshotHot, snapshotSearch, snapshotByOwners } from './lib/snapshot';
+import { getCurated, illustratedCover, fallbackTitle, stripUrls, chainAttr, nextImgSrc } from './lib/showcase';
+import { snapshotDate, snapshotByChannel, snapshotHot, snapshotSearch, snapshotByOwners, ensureSnapshot, onSnapshotUpdate } from './lib/snapshot';
 import { store, toSaved, useStoreTick, type SavedRepo } from './lib/store';
 import Detail, { type DetailTab } from './components/Detail';
 import ShareSheet, { platformLink } from './components/ShareSheet';
@@ -212,8 +212,8 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
     <>
       <div className="card" onClick={() => go(`#/repo/${repo.full_name}`)} role="button">
         <div className="cover">
-          <img src={coverSrc} alt={repo.name} loading="lazy"
-            onError={(e) => { const fb = illustratedCover(repo); if (fb && coverSrc !== fb) setCoverSrc(fb); else (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+          <img src={coverSrc} alt={repo.name} loading="lazy" data-chain={chainAttr(cover)}
+            onError={(e) => { if (nextImgSrc(e.target as HTMLImageElement)) return; const fb = illustratedCover(repo); if (fb && coverSrc !== fb) setCoverSrc(fb); else (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
           <span className="stars">★ {fmtNum(repo.stargazers_count)}</span>
         </div>
         <div className="body">
@@ -222,7 +222,7 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
           <div className="meta">
             <a href={repo.owner.html_url} target="_blank" rel="noreferrer"
               onClick={(e) => e.stopPropagation()} title="打开作者 GitHub 主页">
-              <img src={repo.owner.avatar_url} alt={repo.owner.login} loading="lazy" />
+              <img src={repo.owner.avatar_url} alt={repo.owner.login} loading="lazy" data-chain={chainAttr(repo.owner.avatar_url)} onError={(e) => nextImgSrc(e.target as HTMLImageElement)} />
             </a>
             <a href={repo.owner.html_url} target="_blank" rel="noreferrer"
               onClick={(e) => e.stopPropagation()}>{repo.owner.login}</a>
@@ -252,9 +252,15 @@ function useFeed(fetchPage: (page: number) => Promise<Repo[]>, deps: unknown[],
   const [offline, setOffline] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const reqId = useRef(0);
+  const offlineRef = useRef(false);
 
   const load = useCallback(async (p: number) => {
     const id = ++reqId.current;
+    // 快照优先秒开：第一页先用同域名快照渲染，API 回来再增强替换
+    if (p === 1 && fallback) {
+      const seed = fallback();
+      if (seed.length) { setItems(seed); setOffline(true); offlineRef.current = true; setError(''); }
+    }
     setLoading(true);
     try {
       const data = await fetchPage(p);
@@ -266,7 +272,7 @@ function useFeed(fetchPage: (page: number) => Promise<Repo[]>, deps: unknown[],
       });
       setHasMore(data.length >= 20);
       setError('');
-      setOffline(false);
+      setOffline(false); offlineRef.current = false;
     } catch (e) {
       if (id !== reqId.current) return;
       // 离线兜底：第一页拉不到时展示内置精选快照，可刷卡片、点详情，不整页空白
@@ -290,6 +296,12 @@ function useFeed(fetchPage: (page: number) => Promise<Repo[]>, deps: unknown[],
   }, deps);
 
   useEffect(() => { setPage(1); load(1); }, [load]);
+  // 远程快照到达后，若还在看快照数据就无感刷新一遍
+  useEffect(() => {
+    ensureSnapshot();
+    return onSnapshotUpdate(() => { if (fallback && offlineRef.current) setItems(fallback()); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
   return {
     items, loading, error, offline, hasMore,
     more: () => { const p = page + 1; setPage(p); load(p); },
@@ -310,7 +322,7 @@ function Feed({ items, loading, error, offline, hasMore, more, retry, toast, emp
     <>
       {offline && (
         <div className="offline-tip">
-          <span>📡 网络连不上 GitHub，先看精选快照（{SNAPSHOT_DATE} 数据，可能不是最新）。</span>
+          <span>📡 先看数据快照（{snapshotDate()} 更新），连上 GitHub 后自动刷新最新。</span>
           <button onClick={retry}>重试刷新</button>
         </div>
       )}
@@ -388,7 +400,7 @@ function Hot({ toast }: { toast: (m: string) => void }) {
   const feed = useFeed(async (page) => {
     const { q, sort } = trendingQuery(range);
     return (await searchRepos(q, sort, page)).items;
-  }, [range], () => snapshotHot());
+  }, [range], () => snapshotHot(range));
   return (
     <div className="page">
       <header className="topbar">
@@ -510,7 +522,8 @@ function SavedCard({ saved }: { saved: SavedRepo }) {
     <div className="card" onClick={() => go(`#/repo/${saved.full}`)} role="button">
       <div className="cover">
         <img src={`https://opengraph.githubassets.com/1/${saved.full}`} alt={saved.name} loading="lazy"
-          onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+          data-chain={chainAttr(`https://opengraph.githubassets.com/1/${saved.full}`)}
+          onError={(e) => { if (!nextImgSrc(e.target as HTMLImageElement)) (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
         <span className="stars">★ {fmtNum(saved.stars)}</span>
       </div>
       <div className="body">
@@ -518,7 +531,7 @@ function SavedCard({ saved }: { saved: SavedRepo }) {
           ? stripUrls(saved.desc || '') : `开源项目 · ${saved.name}`)}</h3>
         {saved.note && <p>📝 {saved.note}</p>}
         <div className="meta">
-          <img src={saved.avatar} alt={saved.owner} loading="lazy" />
+          <img src={saved.avatar} alt={saved.owner} loading="lazy" data-chain={chainAttr(saved.avatar)} onError={(e) => nextImgSrc(e.target as HTMLImageElement)} />
           <span>{saved.owner}</span>
         </div>
       </div>
