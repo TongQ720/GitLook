@@ -39,11 +39,79 @@ export class RateLimitError extends Error {
   }
 }
 
+/** base64（GitHub contents API 返回，含换行）→ UTF-8 文本，中文不乱码 */
+export function decodeBase64Utf8(b64: string): string {
+  const clean = b64.replace(/\s/g, '');
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+interface ContentsPayload {
+  content?: string;
+  encoding?: string;
+  download_url?: string | null;
+  path?: string;
+}
+
+/**
+ * 把 contents API 的返回归一成文件原文：
+ * - 对象且 encoding=base64 → 解码 content
+ * - 字符串但其实是 JSON 包装（raw 媒体类型未被服务端 honour 时会返回
+ *   {"name":...,"content":"<base64>"}）→ 解析后解码，绝不把 JSON 当正文
+ * - 普通文本 → 原样返回
+ * 无法识别的 JSON 包装返回 null，交给调用方走下一条兜底链。
+ */
+export function normalizeFileText(data: unknown): string | null {
+  if (data && typeof data === 'object') {
+    const d = data as ContentsPayload;
+    if (typeof d.content === 'string' && d.content) {
+      return d.encoding === 'base64' ? decodeBase64Utf8(d.content) : d.content;
+    }
+    return null;
+  }
+  if (typeof data !== 'string') return null;
+  const trimmed = data.trimStart();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(data) as ContentsPayload & { message?: string };
+      if (parsed && (typeof parsed.content === 'string' || 'download_url' in parsed || 'encoding' in parsed)) {
+        return normalizeFileText(parsed);
+      }
+      // API 错误 JSON（如限流 message）不是正文
+      if (parsed && typeof parsed.message === 'string') return null;
+    } catch { /* 不是 JSON，是以 { 开头的正常文本（如代码文件），原样返回 */ }
+  }
+  return data;
+}
+
+/** 直接拉 raw 文本（download_url / raw.githubusercontent.com），带超时 */
+async function fetchRawText(url: string): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`raw ${res.status}`);
+    const text = await res.text();
+    const normalized = normalizeFileText(text);
+    if (normalized == null) throw new Error('raw 返回了非正文内容');
+    return normalized;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request<T>(path: string, opts: { raw?: boolean; ttl?: number } = {}): Promise<T> {
   const key = path + (opts.raw ? '|raw' : '');
   const ttl = opts.ttl ?? TTL;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.data as T;
+  if (hit && Date.now() - hit.at < ttl) {
+    if (opts.raw) {
+      const normalized = normalizeFileText(hit.data);
+      if (normalized != null) return normalized as T;
+    } else return hit.data as T;
+  }
   // localStorage 二级缓存（限流兜底）
   const lsKey = 'gl-cache:' + key;
   const headers: Record<string, string> = {
@@ -63,20 +131,36 @@ async function request<T>(path: string, opts: { raw?: boolean; ttl?: number } = 
     }
   } catch (e) {
     const saved = readLs(lsKey);
-    if (saved) return saved as T;
+    if (saved) {
+      if (opts.raw) {
+        const normalized = normalizeFileText(saved);
+        if (normalized != null) return normalized as T;
+      } else return saved as T;
+    }
     throw e;
   }
   if (res.status === 403 || res.status === 429) {
     const remaining = res.headers.get('x-ratelimit-remaining');
     if (remaining === '0' || res.status === 429) {
       const saved = readLs(lsKey);
-      if (saved) return saved as T;
+      if (saved) {
+        if (opts.raw) {
+          const normalized = normalizeFileText(saved);
+          if (normalized != null) return normalized as T;
+        } else return saved as T;
+      }
       const reset = Number(res.headers.get('x-ratelimit-reset') || 0) * 1000;
       throw new RateLimitError(reset);
     }
   }
   if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-  const data = opts.raw ? ((await res.text()) as unknown) : await res.json();
+  let data: unknown = opts.raw ? await res.text() : await res.json();
+  if (opts.raw) {
+    // raw 媒体类型未被 honour 时服务端会回 JSON+base64 包装，必须解码后再用/缓存
+    const normalized = normalizeFileText(data);
+    if (normalized == null) throw new Error('GitHub 返回了非正文内容');
+    data = normalized;
+  }
   cache.set(key, { at: Date.now(), data });
   try {
     const s = JSON.stringify(data);
@@ -106,16 +190,48 @@ export async function searchRepos(q: string, sort: 'stars' | 'updated' = 'stars'
 export const getRepo = (full: string) => request<Repo>(`/repos/${full}`, { ttl: 10 * 60 * 1000 });
 
 export async function getReadme(full: string): Promise<{ text: string; path: string; branch: string }> {
-  const meta = await request<{ path: string; download_url: string }>(`/repos/${full}/readme`, { ttl: 10 * 60 * 1000 });
-  const text = await request<string>(`/repos/${full}/readme`, { raw: true, ttl: 10 * 60 * 1000 });
+  const meta = await request<ContentsPayload>(`/repos/${full}/readme`, { ttl: 10 * 60 * 1000 }).catch(() => null);
+  if (!meta) {
+    // API 限流/连不上时直接猜 raw 地址（main/master + README.md），不整页空白
+    for (const branch of ['main', 'master']) {
+      const raw = await fetchRawText(`https://raw.githubusercontent.com/${full}/${branch}/README.md`).catch(() => null);
+      if (raw) return { text: raw, path: 'README.md', branch };
+    }
+    throw new Error('README 加载失败');
+  }
+  let text: string | null = null;
+  // 1) 优先 download_url 的 raw 文本
+  if (meta.download_url) text = await fetchRawText(meta.download_url).catch(() => null);
+  // 2) contents API 的 base64 content 解码（含中文 UTF-8）
+  if (text == null) text = normalizeFileText(meta);
+  // 3) raw 媒体类型兜底（request 内部同样会解 JSON 包装）
+  if (text == null) text = await request<string>(`/repos/${full}/readme`, { raw: true, ttl: 10 * 60 * 1000 });
   const repo = await getRepo(full).catch(() => null);
-  return { text, path: meta.path || 'README.md', branch: repo?.default_branch || 'main' };
+  return { text: text ?? '', path: meta.path || 'README.md', branch: repo?.default_branch || 'main' };
 }
 
 /** 读取仓库内任意文件原文（多语言 README / 文档链接应用内打开） */
 export async function getFileText(full: string, path: string): Promise<string> {
   const clean = path.replace(/^\.\//, '').replace(/^\//, '');
-  return request<string>(`/repos/${full}/contents/${clean.split('/').map(encodeURIComponent).join('/')}`, { raw: true, ttl: 10 * 60 * 1000 });
+  const apiPath = `/repos/${full}/contents/${clean.split('/').map(encodeURIComponent).join('/')}`;
+  const meta = await request<ContentsPayload>(apiPath, { ttl: 10 * 60 * 1000 }).catch(() => null);
+  if (meta) {
+    if (meta.download_url) {
+      const raw = await fetchRawText(meta.download_url).catch(() => null);
+      if (raw != null) return raw;
+    }
+    const decoded = normalizeFileText(meta);
+    if (decoded != null) return decoded;
+  }
+  const viaApi = await request<string>(apiPath, { raw: true, ttl: 10 * 60 * 1000 }).catch(() => null);
+  if (viaApi != null) return viaApi;
+  for (const branch of ['main', 'master']) {
+    const raw = await fetchRawText(
+      `https://raw.githubusercontent.com/${full}/${branch}/${clean.split('/').map(encodeURIComponent).join('/')}`,
+    ).catch(() => null);
+    if (raw != null) return raw;
+  }
+  throw new Error('文件加载失败');
 }
 
 export interface TreeItem { name: string; path: string; type: 'file' | 'dir'; size?: number }

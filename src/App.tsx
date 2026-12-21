@@ -3,7 +3,7 @@ import {
   CHANNELS, searchRepos, trendingQuery, translateQuery, fmtNum, getToken, setToken,
   RateLimitError, type Repo,
 } from './lib/github';
-import { getCurated, truncate, illustratedCover } from './lib/showcase';
+import { getCurated, illustratedCover } from './lib/showcase';
 import { SNAPSHOT_DATE, snapshotByChannel, snapshotHot, snapshotSearch, snapshotByOwners } from './lib/snapshot';
 import { store, toSaved, useStoreTick, type SavedRepo } from './lib/store';
 import Detail, { type DetailTab } from './components/Detail';
@@ -162,7 +162,7 @@ function RepoCard({ repo, toast }: { repo: Repo; toast: (m: string) => void }) {
   const [share, setShare] = useState(false);
   useStoreTick();
   const curated = getCurated(repo.full_name);
-  const title = curated?.title || truncate(repo.description || repo.name, 42);
+  const title = curated?.title || repo.description || repo.name;
   const desc = curated?.one || repo.description || '';
   const liked = store.has('likes', repo.full_name);
   const cover = (repo as { cover?: string }).cover || `https://opengraph.githubassets.com/1/${repo.full_name}`;
@@ -476,7 +476,7 @@ function SavedCard({ saved }: { saved: SavedRepo }) {
         <span className="stars">★ {fmtNum(saved.stars)}</span>
       </div>
       <div className="body">
-        <h3>{curated?.title || truncate(saved.desc || saved.name, 42)}</h3>
+        <h3>{curated?.title || saved.desc || saved.name}</h3>
         {saved.note && <p>📝 {saved.note}</p>}
         <div className="meta">
           <img src={saved.avatar} alt={saved.owner} loading="lazy" />

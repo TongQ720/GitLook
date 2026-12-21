@@ -136,7 +136,7 @@ export function buildGuide(repo: Repo, readme: string): Guide {
     ? `用 ${repo.language} 的开发者${topics ? `，以及关注 ${topics} 的人` : ''}`
     : '对这个方向感兴趣的人';
   return {
-    title: repo.description ? truncate(repo.description, 36) : repo.name,
+    title: repo.description || repo.name,
     one,
     features: features.slice(0, 3),
     audience,

@@ -6,7 +6,7 @@ import {
   fmtNum, fmtBytes, timeAgo, RateLimitError,
   type Repo, type TreeItem, type Commit,
 } from '../lib/github';
-import { buildGuide, buildShowcase, resolveImg, type Guide, type Showcase } from '../lib/showcase';
+import { buildGuide, buildShowcase, illustratedCover, resolveImg, type Guide, type Showcase } from '../lib/showcase';
 import { getSnapshotRepo, SNAPSHOT_DATE } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
@@ -40,21 +40,26 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
     setRepo(snap); setBranch(snap?.default_branch || 'main');
     setReadme(''); setError(''); setOffline(false);
     (async () => {
-      try {
-        const r = await getRepo(full);
-        if (!alive) return;
-        setRepo(r); setBranch(r.default_branch); setOffline(false);
-        store.pushHistory(full);
-        const rm = await getReadme(full).catch(() => ({ text: '', path: 'README.md', branch: r.default_branch }));
-        if (!alive) return;
-        setReadme(rm.text); setReadmePath(rm.path); setBranch(rm.branch || r.default_branch);
-      } catch (e) {
-        if (!alive) return;
-        if (snap) { setOffline(true); return; }
-        setError(e instanceof RateLimitError
-          ? `GitHub API 限流了${e.resetAt ? `，约 ${new Date(e.resetAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 恢复` : ''}。可在「我的」里填自己的 GitHub Token 提高限额。`
-          : '项目加载失败，请检查网络后重试。');
+      // 仓库信息与 README 独立拉取：API 限流时 README 还能走 raw 文本，不整页空白
+      const [repoRes, readmeRes] = await Promise.allSettled([getRepo(full), getReadme(full)]);
+      if (!alive) return;
+      if (readmeRes.status === 'fulfilled' && readmeRes.value.text) {
+        setReadme(readmeRes.value.text);
+        setReadmePath(readmeRes.value.path);
+        setBranch(readmeRes.value.branch);
       }
+      if (repoRes.status === 'fulfilled') {
+        const r = repoRes.value;
+        setRepo(r); setOffline(false);
+        if (readmeRes.status !== 'fulfilled') setBranch(r.default_branch);
+        store.pushHistory(full);
+        return;
+      }
+      const e = repoRes.reason;
+      if (snap) { setOffline(true); return; }
+      setError(e instanceof RateLimitError
+        ? `GitHub API 限流了${e.resetAt ? `，约 ${new Date(e.resetAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 恢复` : ''}。可在「我的」里填自己的 GitHub Token 提高限额。`
+        : '项目加载失败，请检查网络后重试。');
     })();
     window.scrollTo(0, 0);
     return () => { alive = false; };
@@ -134,6 +139,7 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
   go: (h: string) => void; toast: (m: string) => void; onShare: () => void;
 }) {
   const [idx, setIdx] = useState(0);
+  const [failedImgs, setFailedImgs] = useState<Record<string, boolean>>({});
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [note, setNote] = useState(store.getNote(repo.full_name));
   const trackRef = useRef<HTMLDivElement>(null);
@@ -143,23 +149,27 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
   const liked = store.has('likes', repo.full_name);
   const following = store.follows.includes(repo.owner.login);
 
+  const aliveImgs = showcase.images.filter((src) => !failedImgs[src]);
+  const fallbackCover = aliveImgs.length === 0 ? illustratedCover(repo) : null;
+  const shownImgs = aliveImgs.length ? aliveImgs : (fallbackCover ? [fallbackCover] : []);
+
   return (
     <>
-      {showcase.images.length > 0 && (
+      {shownImgs.length > 0 && (
         <div className="showcase">
           <div className="track" ref={trackRef} onScroll={() => {
             const el = trackRef.current;
             if (el) setIdx(Math.round(el.scrollLeft / el.clientWidth));
           }}>
-            {showcase.images.map((src, i) => (
-              <div className="slide" key={i} onClick={() => setLightbox(src)}>
+            {shownImgs.map((src, i) => (
+              <div className="slide" key={src} onClick={() => setLightbox(src)}>
                 <img src={src} alt="项目效果图" loading={i ? 'lazy' : 'eager'}
-                  onError={(e) => { (e.currentTarget.closest('.slide') as HTMLElement | null)?.style.setProperty('display', 'none'); }} />
+                  onError={() => setFailedImgs((f) => ({ ...f, [src]: true }))} />
               </div>
             ))}
           </div>
-          <span className="tag">{showcase.label}</span>
-          {showcase.images.length > 1 && <span className="dots">{idx + 1} / {showcase.images.length}</span>}
+          <span className="tag">{aliveImgs.length ? showcase.label : 'AI 示意图 · 非真实截图'}</span>
+          {shownImgs.length > 1 && <span className="dots">{idx + 1} / {shownImgs.length}</span>}
         </div>
       )}
       <div className="detail-body">
