@@ -163,7 +163,9 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
           }}>
             {shownImgs.map((src, i) => (
               <div className="slide" key={src} onClick={() => setLightbox(src)}>
-                <img src={src} alt="项目效果图" loading={i ? 'lazy' : 'eager'}
+                {/* 同图模糊放大填充背景，前景完整显示不裁切（替代黑边/cover 裁字） */}
+                <img className="slide-bg" src={src} alt="" aria-hidden loading={i ? 'lazy' : 'eager'} />
+                <img className="slide-fg" src={src} alt="项目效果图" loading={i ? 'lazy' : 'eager'}
                   onError={() => setFailedImgs((f) => ({ ...f, [src]: true }))} />
               </div>
             ))}
@@ -212,19 +214,14 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
 
         <div className="star-bar"><span>⭐ GitHub Star</span><span>{repo.stargazers_count.toLocaleString()}</span></div>
 
-        <button className="menu-row" onClick={() => go(`#/repo/${repo.full_name}/code`)}>
-          <span>{'</>'} 浏览源码与动态</span><span className="arr">›</span>
-        </button>
-        <button className="menu-row" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>
-          <span>📖 阅读完整 README</span><span className="arr">›</span>
-        </button>
-
-        <div className="clone-row">
-          <code>git clone https://github.com/{repo.full_name}.git</code>
-          <button onClick={async () => {
+        <div className="detail-cta">
+          <button className="cta-red" onClick={() => go(`#/repo/${repo.full_name}/code`)}>浏览源码与动态</button>
+          <button className="cta-white" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读 README</button>
+          <button className="cta-ghost" onClick={async () => {
             try { await navigator.clipboard.writeText(`git clone https://github.com/${repo.full_name}.git`); toast('克隆命令已复制'); }
             catch { toast('复制失败'); }
-          }}>复制</button>
+          }}>⧉ 复制 git clone 命令</button>
+          <a className="cta-ghost" href={repo.html_url} target="_blank" rel="noreferrer">↗ 跳转 GitHub 原仓库</a>
         </div>
       </div>
 

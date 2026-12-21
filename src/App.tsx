@@ -69,6 +69,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // 禁用浏览器滚动恢复：深链接/刷新进入详情必须停在顶部效果图，不停在中段
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     const onHash = () => setRoute(parseRoute());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -94,6 +96,24 @@ export default function App() {
       setTimeout(() => location.reload(), 300);
     };
   }, []);
+
+  // 路由切换回顶；内容异步撑高（图片/README 加载）时若用户还没滚动，再补几次回顶防停中段
+  useEffect(() => {
+    let userScrolled = false;
+    const mark = () => { userScrolled = true; };
+    window.addEventListener('touchmove', mark, { passive: true });
+    window.addEventListener('wheel', mark, { passive: true });
+    const top = () => { if (!userScrolled) window.scrollTo(0, 0); };
+    top();
+    const raf = requestAnimationFrame(top);
+    const t1 = window.setTimeout(top, 350);
+    const t2 = window.setTimeout(top, 900);
+    return () => {
+      cancelAnimationFrame(raf); window.clearTimeout(t1); window.clearTimeout(t2);
+      window.removeEventListener('touchmove', mark);
+      window.removeEventListener('wheel', mark);
+    };
+  }, [route]);
 
   const isDetail = route.name === 'detail';
 
