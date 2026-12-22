@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
@@ -35,6 +35,12 @@ export default function Detail({ full, tab, filePath, go, goPush, goReplace, toa
   const [nonce, setNonce] = useState(0);
   const [share, setShare] = useState(false);
   const [, setSnapTick] = useState(0);
+  // 详情主页滚动位置：进 README/源码/动态前保存，返回主页时恢复到离开处（图一），不回顶部。
+  // 深链接/列表首次进详情没有保存值，仍停顶部。
+  const savedMainYRef = useRef<number | null>(null);
+  const restoreActiveRef = useRef(false);
+  const prevTabRef = useRef<DetailTab>(tab);
+  const prevFullRef = useRef(full);
   useEffect(() => { ensureSnapshot(); return onSnapshotUpdate(() => setSnapTick((n) => n + 1)); }, []);
   useStoreTick();
 
@@ -80,7 +86,58 @@ export default function Detail({ full, tab, filePath, go, goPush, goReplace, toa
     return () => { alive = false; };
   }, [full, nonce, toast]);
 
-  useEffect(() => { if (repo) window.scrollTo(0, 0); }, [repo, tab]);
+  // 子页/首次进详情回顶；从子页返回主页且有保存位置时不回顶，交给下面恢复
+  useEffect(() => {
+    if (repo && !(tab === 'main' && savedMainYRef.current != null)) window.scrollTo(0, 0);
+  }, [repo, tab]);
+
+  // tab 切换的滚动处理（layout 阶段，绘制前完成，避免先闪顶部再跳回）
+  useLayoutEffect(() => {
+    const prevTab = prevTabRef.current;
+    const prevFull = prevFullRef.current;
+    prevTabRef.current = tab;
+    prevFullRef.current = full;
+    if (prevFull !== full) { savedMainYRef.current = null; restoreActiveRef.current = false; return; }
+    if (prevTab === 'main' && tab !== 'main') {
+      // 按钮进入时已在点击瞬间保存精确位置；浏览器前进等路径在此补存
+      if (savedMainYRef.current == null) savedMainYRef.current = window.scrollY;
+      return;
+    }
+    if (prevTab === 'main' || tab !== 'main') return;
+    // 子页 → 详情主页
+    const y = savedMainYRef.current;
+    if (y == null) { window.scrollTo(0, 0); return; } // 深链接直达子页再返回：停顶部
+    let userScrolled = false;
+    restoreActiveRef.current = true;
+    const mark = () => { userScrolled = true; restoreActiveRef.current = false; savedMainYRef.current = null; };
+    window.addEventListener('touchmove', mark, { passive: true });
+    window.addEventListener('wheel', mark, { passive: true });
+    window.addEventListener('keydown', mark);
+    const apply = () => { if (!userScrolled) window.scrollTo(0, y); };
+    apply();
+    const raf = requestAnimationFrame(apply);
+    // 内容异步加载（效果图/README 导读撑高）后校正几次，用户一滚动就停
+    const timers = [150, 400, 900].map((ms) => window.setTimeout(apply, ms));
+    const done = window.setTimeout(() => {
+      restoreActiveRef.current = false;
+      if (savedMainYRef.current === y) savedMainYRef.current = null;
+    }, 1000);
+    return () => {
+      cancelAnimationFrame(raf);
+      timers.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(done);
+      window.removeEventListener('touchmove', mark);
+      window.removeEventListener('wheel', mark);
+      window.removeEventListener('keydown', mark);
+    };
+  }, [tab, full]);
+
+  // 恢复窗口内 repo/README 异步到达撑高页面时，再校正到保存位置
+  useEffect(() => {
+    if (tab === 'main' && restoreActiveRef.current && savedMainYRef.current != null) {
+      window.scrollTo(0, savedMainYRef.current);
+    }
+  }, [repo, readme, tab]);
 
   const snapDetail = getSnapshotDetail(full);
   const guide: Guide | null = useMemo(
@@ -124,7 +181,8 @@ export default function Detail({ full, tab, filePath, go, goPush, goReplace, toa
         </div>
       )}
       {tab === 'main' && (
-        <MainView repo={repo} guide={guide} showcase={showcase} goPush={goPush} toast={toast} onShare={() => setShare(true)} />
+        <MainView repo={repo} guide={guide} showcase={showcase} goPush={goPush} toast={toast} onShare={() => setShare(true)}
+          onLeaveMain={() => { savedMainYRef.current = window.scrollY; }} />
       )}
       {tab !== 'main' && (
         <>
@@ -175,9 +233,10 @@ function Head({ name, full, tab, filePath, go, goReplace, ghUrl }: {
   );
 }
 
-function MainView({ repo, guide, showcase, goPush, toast, onShare }: {
+function MainView({ repo, guide, showcase, goPush, toast, onShare, onLeaveMain }: {
   repo: Repo; guide: Guide; showcase: Showcase;
   goPush: GoPush; toast: (m: string) => void; onShare: () => void;
+  onLeaveMain: () => void;
 }) {
   const [idx, setIdx] = useState(0);
   const [failedImgs, setFailedImgs] = useState<Record<string, boolean>>({});
@@ -244,7 +303,7 @@ function MainView({ repo, guide, showcase, goPush, toast, onShare }: {
             ? '中文导读由 AI 基于 README 精简生成，完整原文不删减：'
             : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
         </div>
-        <button className="readme-link" onClick={() => goPush(`#/repo/${repo.full_name}/readme`, 1)}>阅读完整 README <span aria-hidden="true">→</span></button>
+        <button className="readme-link" onClick={() => { onLeaveMain(); goPush(`#/repo/${repo.full_name}/readme`, 1); }}>阅读完整 README <span aria-hidden="true">→</span></button>
         {stripUrls(repo.description || '') && (
           <blockquote className="repo-desc">{stripUrls(repo.description || '')}</blockquote>
         )}
@@ -276,8 +335,8 @@ function MainView({ repo, guide, showcase, goPush, toast, onShare }: {
         <div className="star-bar"><span>⭐ GitHub Star</span><span>{repo.stargazers_count.toLocaleString()}</span></div>
 
         <div className="detail-cta">
-          <button className="cta-blue" onClick={() => goPush(`#/repo/${repo.full_name}/code`, 1)}>浏览源码与动态</button>
-          <button className="cta-white" onClick={() => goPush(`#/repo/${repo.full_name}/readme`, 1)}>阅读 README</button>
+          <button className="cta-blue" onClick={() => { onLeaveMain(); goPush(`#/repo/${repo.full_name}/code`, 1); }}>浏览源码与动态</button>
+          <button className="cta-white" onClick={() => { onLeaveMain(); goPush(`#/repo/${repo.full_name}/readme`, 1); }}>阅读 README</button>
           <button className="cta-ghost" onClick={async () => {
             try { await navigator.clipboard.writeText(`git clone https://github.com/${repo.full_name}.git`); toast('克隆命令已复制'); }
             catch { toast('复制失败'); }

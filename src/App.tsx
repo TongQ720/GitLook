@@ -119,8 +119,14 @@ export default function App() {
     };
   }, []);
 
+  const prevRouteRef = useRef<Route | null>(null);
   // 路由切换回顶；内容异步撑高（图片/README 加载）时若用户还没滚动，再补几次回顶防停中段
   useEffect(() => {
+    const prev = prevRouteRef.current;
+    prevRouteRef.current = route;
+    // README/源码/动态子页返回详情主页：Detail 恢复离开时的滚动位置，这里不回顶
+    if (prev?.name === 'detail' && route.name === 'detail' && prev.full === route.full
+      && prev.tab !== 'main' && route.tab === 'main') return;
     // 从详情返回搜索结果：保留滚动位置，不回顶
     if (route.name === 'search' && route.q && searchCache.get(`${route.q}|${route.lang}`)?.scrollY) return;
     let userScrolled = false;
