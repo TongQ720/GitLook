@@ -405,8 +405,9 @@ function Hot({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="page">
       <header className="topbar">
-        <div className="toprow">
-          <span className="logo"><img src="./icons/gitlook-logo.png" alt="" onError={(e) => { const t = e.currentTarget; if (!t.dataset.fbk) { t.dataset.fbk = '1'; t.src = './icons/icon-512.png'; } else t.style.display = 'none'; }} />开源热榜</span>
+        <div className="toprow hot-toprow">
+          <span className="logo"><img src="./icons/gitlook-logo.png" alt="" onError={(e) => { const t = e.currentTarget; if (!t.dataset.fbk) { t.dataset.fbk = '1'; t.src = './icons/icon-512.png'; } else t.style.display = 'none'; }} />GitLook</span>
+          <span className="hot-title">热榜</span>
           <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
       </header>

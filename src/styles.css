@@ -285,7 +285,20 @@ img { max-width: 100%; }
 .bottomnav button .ic { color: #8a8f98; }
 .bottomnav button.on .ic { color: #000; }
 .bottomnav .plus .ic { color: #fff; }
-/* Netlify 域名：底栏上移避开 Powered by Netlify 徽章 */
-.netlify-host .bottomnav { bottom: 64px; border-bottom: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+/* 热榜顶栏统一正式版：左 logo+GitLook，中间「热榜」，右搜索 */
+.hot-toprow { position: relative; padding-bottom: 10px; }
+.hot-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 19px; font-weight: 800; }
+
+/* Netlify 域名：底栏上移 64px，下方垫固定白色条带盖住内容，
+   Powered by Netlify 徽章落在白条上（不隐藏徽章），底栏在其上 */
+.netlify-host body::after {
+  content: ''; position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: 100%; max-width: 880px; height: calc(64px + env(safe-area-inset-bottom));
+  background: #fff; z-index: 50;
+}
+@media (min-width: 900px) { .netlify-host body::after { max-width: 1180px; } }
+.netlify-host .bottomnav { bottom: calc(64px + env(safe-area-inset-bottom)); }
+.netlify-host .detail-actions { bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 99999; background: #fff; }
 .netlify-host .page { padding-bottom: 164px; }
+.netlify-host .detail-body { padding-bottom: 174px; }
 .netlify-host .toast { bottom: 178px; }
