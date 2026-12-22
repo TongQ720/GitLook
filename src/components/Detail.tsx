@@ -10,6 +10,7 @@ import { buildGuide, buildShowcase, illustratedCover, imgChain, chainAttr, nextI
 import { getSnapshotRepo, getSnapshotDetail, snapshotDate, ensureSnapshot, onSnapshotUpdate } from '../lib/snapshot';
 import { store, toSaved, useStoreTick } from '../lib/store';
 import ShareSheet from './ShareSheet';
+import type { GoPush, GoReplace } from '../App';
 import Icon from './icons';
 
 export type DetailTab = 'main' | 'readme' | 'code' | 'activity';
@@ -19,10 +20,12 @@ interface Props {
   tab: DetailTab;
   filePath?: string;
   go: (hash: string) => void;
+  goPush: GoPush;
+  goReplace: GoReplace;
   toast: (msg: string) => void;
 }
 
-export default function Detail({ full, tab, filePath, go, toast }: Props) {
+export default function Detail({ full, tab, filePath, go, goPush, goReplace, toast }: Props) {
   const [repo, setRepo] = useState<Repo | null>(null);
   const [readme, setReadme] = useState('');
   const [readmePath, setReadmePath] = useState('README.md');
@@ -88,14 +91,14 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
 
   if (error) return (
     <div className="page">
-      <Head name={full.split('/')[1] || full} go={go} />
+      <Head name={full.split('/')[1] || full} full={full} tab={tab} filePath={filePath} go={go} goReplace={goReplace} />
       <div className="state"><div className="big">😵</div>{error}<br />
         <button className="btn-red" style={{ marginTop: 14 }} onClick={() => setNonce((n) => n + 1)}>重试</button></div>
     </div>
   );
   if (!repo || !guide || !showcase) return (
     <div className="page">
-      <Head name={full.split('/')[1] || full} go={go} />
+      <Head name={full.split('/')[1] || full} full={full} tab={tab} filePath={filePath} go={go} goReplace={goReplace} />
       <div className="state"><div className="big">⏳</div>正在加载项目…</div>
     </div>
   );
@@ -104,7 +107,7 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
 
   return (
     <div className="page">
-      <Head name={repo.name} go={go} ghUrl={repo.html_url} />
+      <Head name={repo.name} full={full} tab={tab} filePath={filePath} go={go} goReplace={goReplace} ghUrl={repo.html_url} />
       {offline && (
         <div className="offline-tip">
           <span>📡 先看数据快照（{snapshotDate()} 更新），导读和效果图可正常看，连上 GitHub 后自动刷新。</span>
@@ -112,19 +115,19 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
         </div>
       )}
       {tab === 'main' && (
-        <MainView repo={repo} guide={guide} showcase={showcase} go={go} toast={toast} onShare={() => setShare(true)} />
+        <MainView repo={repo} guide={guide} showcase={showcase} goPush={goPush} toast={toast} onShare={() => setShare(true)} />
       )}
       {tab !== 'main' && (
         <>
           <div className="subtabs">
             {([['readme', 'README'], ['code', '源码'], ['activity', '动态']] as Array<[DetailTab, string]>).map(([t, label]) => (
-              <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(`#/repo/${full}/${t}`)}>{label}</button>
+              <button key={t} className={tab === t ? 'on' : ''} onClick={() => goReplace(`#/repo/${full}/${t}`)}>{label}</button>
             ))}
           </div>
           {tab === 'readme' && (
             <ReadmeView repo={repo} branch={branch} initialText={readme || snapDetail?.readme_excerpt || ''} initialPath={readmePath} filePath={filePath} go={go} toast={toast} offline={offline} excerptOnly={!readme && !!snapDetail?.readme_excerpt} />
           )}
-          {tab === 'code' && <CodeView repo={repo} filePath={filePath} go={go} toast={toast} />}
+          {tab === 'code' && <CodeView repo={repo} filePath={filePath} goPush={goPush} goReplace={goReplace} toast={toast} />}
           {tab === 'activity' && <ActivityView repo={repo} />}
         </>
       )}
@@ -133,19 +136,39 @@ export default function Detail({ full, tab, filePath, go, toast }: Props) {
   );
 }
 
-function Head({ name, go, ghUrl }: { name: string; go: (h: string) => void; ghUrl?: string }) {
+function Head({ name, full, tab, filePath, go, goReplace, ghUrl }: {
+  name: string; full: string; tab: DetailTab; filePath?: string;
+  go: (h: string) => void; goReplace: GoReplace; ghUrl?: string;
+}) {
+  const onBack = () => {
+    const depth = (history.state as { glDepth?: number } | null)?.glDepth;
+    // 源码文件层：先回上一级目录（保留原逻辑）
+    if (tab === 'code' && filePath) {
+      if (depth && depth >= 2) history.back();
+      else goReplace(`#/repo/${full}/code`, null);
+      return;
+    }
+    // README/源码/动态子页：一次退回详情主页，不逐个页签倒退
+    if (tab !== 'main') {
+      if (depth && depth >= 1) history.go(-depth);
+      else goReplace(`#/repo/${full}`, null); // 深链接直达子页：替换为详情主页
+      return;
+    }
+    if (history.length > 1) history.back();
+    else go('#/');
+  };
   return (
     <div className="detail-head">
-      <button className="back" onClick={() => (history.length > 1 ? history.back() : go('#/'))}>←</button>
+      <button className="back" onClick={onBack}>←</button>
       <span className="name">{name}</span>
       {ghUrl && <a className="gh-pill" href={ghUrl} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>}
     </div>
   );
 }
 
-function MainView({ repo, guide, showcase, go, toast, onShare }: {
+function MainView({ repo, guide, showcase, goPush, toast, onShare }: {
   repo: Repo; guide: Guide; showcase: Showcase;
-  go: (h: string) => void; toast: (m: string) => void; onShare: () => void;
+  goPush: GoPush; toast: (m: string) => void; onShare: () => void;
 }) {
   const [idx, setIdx] = useState(0);
   const [failedImgs, setFailedImgs] = useState<Record<string, boolean>>({});
@@ -212,7 +235,7 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
             ? '中文导读由 AI 基于 README 精简生成，完整原文不删减：'
             : '中文导读 · 基于 README 整理（精简版，完整内容见下方 README）'}
         </div>
-        <button className="readme-link" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读完整 README <span aria-hidden="true">→</span></button>
+        <button className="readme-link" onClick={() => goPush(`#/repo/${repo.full_name}/readme`, 1)}>阅读完整 README <span aria-hidden="true">→</span></button>
         {stripUrls(repo.description || '') && (
           <blockquote className="repo-desc">{stripUrls(repo.description || '')}</blockquote>
         )}
@@ -244,8 +267,8 @@ function MainView({ repo, guide, showcase, go, toast, onShare }: {
         <div className="star-bar"><span>⭐ GitHub Star</span><span>{repo.stargazers_count.toLocaleString()}</span></div>
 
         <div className="detail-cta">
-          <button className="cta-blue" onClick={() => go(`#/repo/${repo.full_name}/code`)}>浏览源码与动态</button>
-          <button className="cta-white" onClick={() => go(`#/repo/${repo.full_name}/readme`)}>阅读 README</button>
+          <button className="cta-blue" onClick={() => goPush(`#/repo/${repo.full_name}/code`, 1)}>浏览源码与动态</button>
+          <button className="cta-white" onClick={() => goPush(`#/repo/${repo.full_name}/readme`, 1)}>阅读 README</button>
           <button className="cta-ghost" onClick={async () => {
             try { await navigator.clipboard.writeText(`git clone https://github.com/${repo.full_name}.git`); toast('克隆命令已复制'); }
             catch { toast('复制失败'); }
@@ -477,9 +500,10 @@ function ReadmeView({ repo, branch, initialText, initialPath, filePath, go, toas
 }
 
 // ---------- 源码 ----------
-function CodeView({ repo, filePath, go, toast }: {
-  repo: Repo; filePath?: string; go: (h: string) => void; toast: (m: string) => void;
+function CodeView({ repo, filePath, goPush, goReplace, toast }: {
+  repo: Repo; filePath?: string; goPush: GoPush; goReplace: GoReplace; toast: (m: string) => void;
 }) {
+  const depth = (history.state as { glDepth?: number } | null)?.glDepth;
   const [dir, setDir] = useState('');
   const [items, setItems] = useState<TreeItem[] | null>(null);
   const [fileText, setFileText] = useState<string | null>(null);
@@ -509,9 +533,9 @@ function CodeView({ repo, filePath, go, toast }: {
       <div className="file-view">
         <div className="readme-meta" style={{ padding: '0 0 10px' }}>
           {filePath} · <button style={{ color: 'var(--red)', fontWeight: 600 }}
-            onClick={() => go(`#/repo/${repo.full_name}/code`)}>返回目录</button>
+            onClick={() => (depth && depth >= 2 ? history.back() : goReplace(`#/repo/${repo.full_name}/code`, null))}>返回目录</button>
           {isMd && <> · <button style={{ color: 'var(--red)', fontWeight: 600 }}
-            onClick={() => go(`#/repo/${repo.full_name}/readme?path=${encodeURIComponent(filePath)}`)}>渲染阅读</button></>}
+            onClick={() => goPush(`#/repo/${repo.full_name}/readme?path=${encodeURIComponent(filePath)}`, (depth ?? 1) + 1)}>渲染阅读</button></>}
         </div>
         <pre>{fileText}</pre>
       </div>
@@ -532,7 +556,7 @@ function CodeView({ repo, filePath, go, toast }: {
       {items?.map((it) => (
         <button key={it.path} className="file-row" onClick={() => {
           if (it.type === 'dir') setDir(it.path);
-          else go(`#/repo/${repo.full_name}/code?path=${encodeURIComponent(it.path)}`);
+          else goPush(`#/repo/${repo.full_name}/code?path=${encodeURIComponent(it.path)}`, (depth ?? 1) + 1);
         }}>
           <span>{it.type === 'dir' ? '📁' : '📄'}</span>
           <span>{it.name}</span>

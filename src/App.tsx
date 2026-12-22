@@ -37,6 +37,13 @@ function parseRoute(): Route {
 
 const go = (hash: string) => { location.hash = hash; };
 
+/** 详情子页（README/源码/动态）历史层管理：
+ *  从详情主页进入子页只压一层（glDepth=1），页签之间切换用 replace 不叠层，
+ *  左上返回按 glDepth 一次退回详情主页，而不是逐个页签倒退。
+ *  源码深入文件再压一层（glDepth+1），返回先回目录。 */
+export type GoPush = (hash: string, depth: number) => void;
+export type GoReplace = (hash: string, state?: unknown) => void;
+
 /** 运行环境：微信内置浏览器装不了桌面，Safari 文案只在真 Safari 显示 */
 export function envKind(): 'wechat' | 'safari' | 'ios-other' | 'other' {
   const ua = navigator.userAgent;
@@ -69,6 +76,16 @@ export default function App() {
     setToastMsg(msg);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  // pushState/replaceState 不触发 hashchange，手动同步路由
+  const goPush = useCallback<GoPush>((hash, depth) => {
+    history.pushState({ glDepth: depth }, '', hash);
+    setRoute(parseRoute());
+  }, []);
+  const goReplace = useCallback<GoReplace>((hash, state) => {
+    history.replaceState(state === undefined ? history.state : state, '', hash);
+    setRoute(parseRoute());
   }, []);
 
   useEffect(() => {
@@ -129,7 +146,7 @@ export default function App() {
       {route.name === 'fav' && <Favorites toast={toast} />}
       {route.name === 'me' && <Me toast={toast} />}
       {route.name === 'search' && <Search key={`${route.q}|${route.lang}`} toast={toast} initQ={route.q} initLang={route.lang} />}
-      {isDetail && <Detail full={route.full} tab={route.tab} filePath={route.path} go={go} toast={toast} />}
+      {isDetail && <Detail full={route.full} tab={route.tab} filePath={route.path} go={go} goPush={goPush} goReplace={goReplace} toast={toast} />}
 
       {!isDetail && <BottomNav route={route.name} toast={toast} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
