@@ -289,17 +289,20 @@ img { max-width: 100%; }
 .hot-toprow { position: relative; padding-bottom: 10px; }
 .hot-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 19px; font-weight: 800; }
 
-/* Netlify 域名：真实 DOM 白条固定在视口底部盖住滚动内容，
-   Powered by Netlify 徽章落在白条上（不隐藏徽章），底栏贴白条上沿。
-   注意：netlify-host 类加在 <html> 上，不能写 .netlify-host body::after。 */
-.netlify-badge-strip {
-  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: 880px; height: calc(72px + env(safe-area-inset-bottom));
-  background: #fff; z-index: 50;
+/* Netlify 域名：底栏/详情操作栏恢复贴底正常厚度；只把注入的
+   Powered by Netlify 徽章 iframe 缩小成右下小药丸，浮在底栏上方，
+   不挡收藏/我的。徽章带内联样式，定位与变换需 !important 覆盖。 */
+.netlify-host #nl-badge-frame {
+  position: fixed !important;
+  right: 10px !important;
+  bottom: calc(76px + env(safe-area-inset-bottom)) !important;
+  left: auto !important;
+  top: auto !important;
+  transform: scale(.55) !important;
+  transform-origin: bottom right !important;
+  z-index: 45 !important;
 }
-@media (min-width: 900px) { .netlify-badge-strip { max-width: 1180px; } }
-.netlify-host .bottomnav { bottom: calc(72px + env(safe-area-inset-bottom)); }
-.netlify-host .detail-actions { bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 99999; background: #fff; }
-.netlify-host .page { padding-bottom: 172px; }
-.netlify-host .detail-body { padding-bottom: 182px; }
-.netlify-host .toast { bottom: 186px; }
+/* 多留一点滚动余量，最后一屏内容能滚到小药丸上方；toast 同样避让 */
+.netlify-host .page { padding-bottom: 128px; }
+.netlify-host .detail-body { padding-bottom: 146px; }
+.netlify-host .toast { bottom: 118px; }
