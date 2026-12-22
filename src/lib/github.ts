@@ -318,3 +318,28 @@ export const timeAgo = (iso: string): string => {
   if (d < 365) return `${Math.floor(d / 30)} 个月前更新`;
   return `${Math.floor(d / 365)} 年前更新`;
 };
+
+/**
+ * 智能搜索：普通关键词搜索 + 作者名搜索合并。
+ * 输入是单个用户名样式的词（如 torvalds、@yyx990803）时，额外跑 user:限定搜索，
+ * 作者项目排前面（精确匹配优先），与普通结果按 id/full_name 去重合并。
+ */
+export async function searchSmart(rawQuery: string, translated: string, lang: string, page = 1): Promise<Repo[]> {
+  const langQ = lang !== '全部' ? ` language:${lang}` : '';
+  const author = rawQuery.trim().replace(/^@/, '');
+  const isAuthorLike = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(author);
+  const normalP = searchRepos(translated + langQ, 'stars', page).then((r) => r.items);
+  if (!isAuthorLike) return normalP;
+  const authorP = searchRepos(`user:${author}${langQ}`, 'stars', page)
+    .then((r) => r.items).catch(() => [] as Repo[]);
+  const [authorItems, normalItems] = await Promise.all([authorP, normalP.catch(() => [] as Repo[])]);
+  if (!authorItems.length) return normalP;
+  const seen = new Set<string>();
+  const merged: Repo[] = [];
+  for (const r of [...authorItems, ...normalItems]) {
+    const k = r.full_name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k); merged.push(r);
+  }
+  return merged;
+}

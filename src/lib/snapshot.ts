@@ -104,7 +104,12 @@ export function snapshotSearch(query: string, lang = '全部'): SnapshotRepo[] {
       r.language || '', c?.title || '', c?.one || '', c?.channel || '', r.channel || '']
       .join(' ').toLowerCase();
     return words.some((w) => hay.includes(w)) || hay.includes(q);
-  }).sort((a, b) => b.stargazers_count - a.stargazers_count);
+  }).sort((a, b) => {
+    // 作者名精确匹配优先（离线快照搜作者也能出他的项目）
+    const ea = a.owner.login.toLowerCase() === q.replace(/^@/, '') ? 0 : 1;
+    const eb = b.owner.login.toLowerCase() === q.replace(/^@/, '') ? 0 : 1;
+    return ea - eb || b.stargazers_count - a.stargazers_count;
+  });
 }
 
 /** 关注兜底：只留关注作者的快照项目 */

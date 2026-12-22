@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CHANNELS, searchRepos, trendingQuery, translateQuery, fmtNum, getToken, setToken,
+  CHANNELS, searchRepos, searchSmart, trendingQuery, translateQuery, fmtNum, getToken, setToken,
   RateLimitError, type Repo,
 } from './lib/github';
 import { getCurated, illustratedCover, fallbackTitle, stripUrls, chainAttr, nextImgSrc } from './lib/showcase';
@@ -15,7 +15,8 @@ import { buildGuide } from './lib/showcase';
 import { SITE_URL } from './lib/site';
 
 type Route =
-  | { name: 'home' } | { name: 'hot' } | { name: 'fav' } | { name: 'me' } | { name: 'search' }
+  | { name: 'home' } | { name: 'hot' } | { name: 'fav' } | { name: 'me' }
+  | { name: 'search'; q: string; lang: string }
   | { name: 'detail'; full: string; tab: DetailTab; path?: string };
 
 function parseRoute(): Route {
@@ -30,7 +31,7 @@ function parseRoute(): Route {
   if (seg[0] === 'hot') return { name: 'hot' };
   if (seg[0] === 'fav') return { name: 'fav' };
   if (seg[0] === 'me') return { name: 'me' };
-  if (seg[0] === 'search') return { name: 'search' };
+  if (seg[0] === 'search') return { name: 'search', q: params.get('q') || '', lang: params.get('lang') || '全部' };
   return { name: 'home' };
 }
 
@@ -101,6 +102,8 @@ export default function App() {
 
   // 路由切换回顶；内容异步撑高（图片/README 加载）时若用户还没滚动，再补几次回顶防停中段
   useEffect(() => {
+    // 从详情返回搜索结果：保留滚动位置，不回顶
+    if (route.name === 'search' && route.q && searchCache.get(`${route.q}|${route.lang}`)?.scrollY) return;
     let userScrolled = false;
     const mark = () => { userScrolled = true; };
     window.addEventListener('touchmove', mark, { passive: true });
@@ -125,7 +128,7 @@ export default function App() {
       {route.name === 'hot' && <Hot toast={toast} />}
       {route.name === 'fav' && <Favorites toast={toast} />}
       {route.name === 'me' && <Me toast={toast} />}
-      {route.name === 'search' && <Search toast={toast} />}
+      {route.name === 'search' && <Search key={`${route.q}|${route.lang}`} toast={toast} initQ={route.q} initLang={route.lang} />}
       {isDetail && <Detail full={route.full} tab={route.tab} filePath={route.path} go={go} toast={toast} />}
 
       {!isDetail && <BottomNav route={route.name} toast={toast} />}
@@ -426,16 +429,101 @@ function Hot({ toast }: { toast: (m: string) => void }) {
 
 // ---------- 搜索 ----------
 const LANGS = ['全部', 'TypeScript', 'JavaScript', 'Python', 'Go', 'Rust', 'Swift', 'Kotlin', 'Java', 'C++'];
-function Search({ toast }: { toast: (m: string) => void }) {
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const [lang, setLang] = useState('全部');
+// 搜索结果缓存：从详情返回时恢复关键词/筛选/结果/滚动，不重新拉、不变空页
+const searchCache = new Map<string, { items: Repo[]; page: number; hasMore: boolean; offline: boolean; scrollY: number }>();
 
-  const feed = useFeed(async (page) => {
-    if (!query) return [];
-    const q = translateQuery(query) + (lang !== '全部' ? ` language:${lang}` : '');
-    return (await searchRepos(q, 'stars', page)).items;
-  }, [query, lang], () => snapshotSearch(query, lang));
+function Search({ toast, initQ, initLang }: { toast: (m: string) => void; initQ: string; initLang: string }) {
+  const [input, setInput] = useState(initQ);
+  const [query, setQuery] = useState(initQ);
+  const [lang, setLang] = useState(LANGS.includes(initLang) ? initLang : '全部');
+  const cacheKey = `${query}|${lang}`;
+  const cached = query ? searchCache.get(cacheKey) : undefined;
+  const [items, setItems] = useState<Repo[]>(cached?.items || []);
+  const [page, setPage] = useState(cached?.page || 1);
+  const [loading, setLoading] = useState(!!initQ && !cached);
+  const [error, setError] = useState('');
+  const [offline, setOffline] = useState(!!cached?.offline);
+  const [hasMore, setHasMore] = useState(cached?.hasMore ?? true);
+  const reqId = useRef(0);
+  const restored = useRef(!!cached);
+
+  // q/lang 写进 hash（replace 不加历史层）：点详情再返回，回到带词的搜索结果页
+  const syncHash = (q: string, l: string) => {
+    const hash = q ? `#/search?q=${encodeURIComponent(q)}${l !== '全部' ? `&lang=${encodeURIComponent(l)}` : ''}` : '#/search';
+    history.replaceState(null, '', hash);
+  };
+
+  const load = useCallback(async (p: number) => {
+    if (!query) return;
+    const id = ++reqId.current;
+    if (p === 1) {
+      const seed = snapshotSearch(query, lang);
+      if (seed.length) { setItems(seed); setOffline(true); }
+    }
+    setLoading(true);
+    try {
+      const data = await searchSmart(query, translateQuery(query), lang, p);
+      if (id !== reqId.current) return;
+      setItems((prev) => {
+        const merged = p === 1 ? data : [...prev, ...data];
+        const seen = new Set<string>();
+        return merged.filter((r) => {
+          const k = r.full_name.toLowerCase();
+          return seen.has(k) ? false : (seen.add(k), true);
+        });
+      });
+      setHasMore(data.length >= 20);
+      setError(''); setOffline(false);
+    } catch (e) {
+      if (id !== reqId.current) return;
+      if (p === 1) {
+        const snap = snapshotSearch(query, lang);
+        if (snap.length) { setItems(snap); setHasMore(false); setOffline(true); setError(''); return; }
+      }
+      setError(e instanceof RateLimitError
+        ? 'GitHub API 限流了，稍等一会儿，或在「我的」里填自己的 Token 提高限额。'
+        : '加载失败，请检查网络后重试。');
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }, [query, lang]);
+
+  useEffect(() => {
+    if (!query) { setItems([]); return; }
+    if (restored.current) { restored.current = false; return; } // 缓存恢复不重拉
+    setPage(1); load(1);
+  }, [load, query]);
+
+  // 滚动位置持续记进缓存；恢复时滚回去
+  useEffect(() => {
+    if (!query) return;
+    const entry = searchCache.get(cacheKey);
+    if (entry?.scrollY) {
+      const y = entry.scrollY;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+      const t = window.setTimeout(() => window.scrollTo(0, y), 120);
+      return () => window.clearTimeout(t);
+    }
+  }, [cacheKey, query]);
+  useEffect(() => {
+    if (!query) return;
+    const onScroll = () => {
+      const e = searchCache.get(cacheKey);
+      // 只在搜索页记录：详情页回顶的 scroll 事件不能清掉缓存位置
+      if (e && location.hash.startsWith('#/search')) e.scrollY = window.scrollY;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [cacheKey, query]);
+  useEffect(() => {
+    if (query && items.length) {
+      const prev = searchCache.get(cacheKey);
+      searchCache.set(cacheKey, { items, page, hasMore, offline, scrollY: prev?.scrollY || 0 });
+    }
+  }, [cacheKey, query, items, page, hasMore, offline]);
+
+  const submit = () => { const q = input.trim(); setQuery(q); syncHash(q, lang); };
+  const pickLang = (l: string) => { setLang(l); syncHash(query, l); };
 
   return (
     <div className="page">
@@ -443,23 +531,25 @@ function Search({ toast }: { toast: (m: string) => void }) {
         <button style={{ fontSize: 22 }} onClick={() => history.back()}>←</button>
         <div className="search-box">
           <Icon name="search" size={18} />
-          <input placeholder="搜项目：试试「传文件」「大模型」或英文关键词" value={input} autoFocus
+          <input placeholder="搜项目或作者名：试试「传文件」「大模型」或 torvalds" value={input} autoFocus={!initQ}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && setQuery(input.trim())} />
-          {input && <button onClick={() => { setInput(''); setQuery(''); }}>✕</button>}
+            onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          {input && <button onClick={() => { setInput(''); setQuery(''); syncHash('', lang); }}>✕</button>}
         </div>
-        <button style={{ fontWeight: 700, color: 'var(--red)' }} onClick={() => setQuery(input.trim())}>搜索</button>
+        <button style={{ fontWeight: 700, color: 'var(--red)' }} onClick={submit}>搜索</button>
       </div>
       <div className="lang-row">
         {LANGS.map((l) => (
-          <button key={l} className={`chip ${lang === l ? 'on' : ''}`} onClick={() => setLang(l)}>{l}</button>
+          <button key={l} className={`chip ${lang === l ? 'on' : ''}`} onClick={() => pickLang(l)}>{l}</button>
         ))}
       </div>
       {!query ? (
         <div className="state"><div className="big">🔭</div>
-          支持中文关键词（自动转英文检索）、编程语言筛选，<br />也可以直接粘贴 owner/repo 打开项目。</div>
+          支持中文关键词（自动转英文检索）、作者名、编程语言筛选，<br />也可以直接粘贴 owner/repo 打开项目。</div>
       ) : (
-        <Feed {...feed} toast={toast} emptyText="没找到相关项目，换个关键词试试。" />
+        <Feed items={items} loading={loading} error={error} offline={offline} hasMore={hasMore}
+          more={() => { const p = page + 1; setPage(p); load(p); }}
+          retry={() => load(1)} toast={toast} emptyText="没找到相关项目，换个关键词试试。" />
       )}
     </div>
   );
