@@ -9,6 +9,11 @@
 > 项目数据来自 GitHub 公开 API，效果图来自各项目 README，版权归原作者所有；
 > 标注「AI 示意图」的封面为示意生成，非项目真实截图。
 
+<p align="center">
+  <img src="https://vermillion-muffin-bb5d7d.netlify.app/screenshots/home.jpg" width="320" alt="GitLook 首页真实截图 screenshot" />
+  <img src="https://vermillion-muffin-bb5d7d.netlify.app/screenshots/hot.jpg" width="320" alt="GitLook 热榜真实截图 screenshot" />
+</p>
+
 ## 功能
 
 - **双列卡片流**：关注 / 发现 / 最新页签，推荐、AI、效率、苹果、设计、影音、硬件、开发频道

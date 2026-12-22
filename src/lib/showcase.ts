@@ -27,7 +27,7 @@ const CHANNEL_RULES: Array<[RegExp, string]> = [
   [/productivity|notes|file|sync|backup|效率/i, '效率'],
 ];
 const KIND_RULES: Array<[RegExp, string]> = [
-  [/awesome|list|collection|resources|清单/i, '精选清单'],
+  [/awesome|list|collection|resources/i, '精选清单'],
   [/book|course|tutorial|roadmap|learn|education|学习/i, '学习资源'],
   [/cli|terminal|command-line|命令行/i, '命令行工具'],
   [/framework|library|sdk/i, '开发框架'],
@@ -184,14 +184,32 @@ export function illustratedCover(repo: Repo): string | null {
   if (isListLike(repo)) return null;
   const text = `${repo.name} ${repo.description || ''} ${(repo.topics || []).join(' ')}`.toLowerCase();
   let kind = '工具', glyph = '◆', c1 = '#1d4ed8', c2 = '#38bdf8';
-  if (/ai|llm|gpt|model|chat|机器学习|大模型/.test(text)) { kind = 'AI 工具'; glyph = '✦'; c1 = '#6d28d9'; c2 = '#db2777'; }
+  if (/github|open[- ]?source|discover|explore|browser|开源|浏览|发现项目/.test(text)) { kind = '开源项目浏览'; glyph = '◎'; c1 = '#1d4ed8'; c2 = '#0ea5e9'; }
+  else if (/ai|llm|gpt|model|chat|机器学习|大模型/.test(text)) { kind = 'AI 工具'; glyph = '✦'; c1 = '#6d28d9'; c2 = '#db2777'; }
   else if (/game|游戏/.test(text)) { kind = '游戏'; glyph = '▶'; c1 = '#0f766e'; c2 = '#22c55e'; }
   else if (/video|music|audio|player|影音|播放/.test(text)) { kind = '影音工具'; glyph = '♪'; c1 = '#1d4ed8'; c2 = '#06b6d4'; }
   else if (/cli|terminal|command|命令行/.test(text)) { kind = '命令行工具'; glyph = '>_'; c1 = '#111827'; c2 = '#374151'; }
-  else if (/design|ui|画|图/.test(text)) { kind = '设计工具'; glyph = '✎'; c1 = '#db2777'; c2 = '#f59e0b'; }
+  else if (/figma|whiteboard|drawing|sketch|photo editor|image editor|设计工具|绘图|画板/.test(text)) { kind = '设计工具'; glyph = '✎'; c1 = '#db2777'; c2 = '#f59e0b'; }
   else if (/iot|home|hardware|硬件|智能家居/.test(text)) { kind = '硬件 / 智能家居'; glyph = '⌂'; c1 = '#b45309'; c2 = '#f59e0b'; }
-  const name = escapeXml(repo.name);
-  const desc = escapeXml((repo.description || '').slice(0, 60));
+  const rawName = repo.name.length > 34 ? repo.name.slice(0, 33) + '…' : repo.name;
+  const name = escapeXml(rawName);
+  const nameSize = rawName.length > 24 ? 40 : rawName.length > 16 ? 46 : 54;
+  // 描述按显示宽度换行（中文约 1em、英文约 0.5em），最多 2 行，超出省略，绝不溢出白框
+  const descText = stripUrls(repo.description || '');
+  const descSize = descText.length > 56 ? 26 : 30;
+  const maxW = 900 / descSize;
+  const lines: string[] = [];
+  let cur = '', curW = 0;
+  for (const ch of descText) {
+    const w = /[\u4e00-\u9fff\u3000-\u30ff\uff00-\uffef]/.test(ch) ? 1 : 0.52;
+    if (curW + w > maxW && cur && !/[，。、；：！？,.!?;:]/.test(ch)) { lines.push(cur.trim()); cur = ch === ' ' ? '' : ch; curW = ch === ' ' ? 0 : w; }
+    else { cur += ch; curW += w; }
+    if (lines.length === 2) break;
+  }
+  if (lines.length < 2 && cur.trim()) lines.push(cur.trim());
+  const consumed = lines.join('').replace(/\s/g, '').length;
+  if (descText.replace(/\s/g, '').length > consumed && lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(/.$/, '…');
+  const desc = lines.map((l, i) => `<tspan x="600" dy="${i === 0 ? 0 : descSize + 10}">${escapeXml(l)}</tspan>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
   <rect width="1200" height="630" fill="url(#g)"/>
@@ -202,8 +220,8 @@ export function illustratedCover(repo: Repo): string | null {
   <circle cx="90" cy="120" r="10" fill="#fbbf24" transform="translate(82,42)"/>
   <circle cx="90" cy="120" r="10" fill="#34d399" transform="translate(118,42)"/>
   <text x="600" y="300" font-size="110" text-anchor="middle" fill="${c1}" font-family="sans-serif" font-weight="700">${glyph}</text>
-  <text x="600" y="395" font-size="54" text-anchor="middle" fill="#111827" font-family="sans-serif" font-weight="700">${name}</text>
-  <text x="600" y="452" font-size="30" text-anchor="middle" fill="#6b7280" font-family="sans-serif">${desc}</text>
+  <text x="600" y="395" font-size="${nameSize}" text-anchor="middle" fill="#111827" font-family="sans-serif" font-weight="700">${name}</text>
+  <text x="600" y="448" font-size="${descSize}" text-anchor="middle" fill="#6b7280" font-family="sans-serif">${desc}</text>
   <text x="90" y="580" font-size="30" fill="rgba(255,255,255,0.95)" font-family="sans-serif">${kind} · AI 示意图 · 非真实截图</text>
 </svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
