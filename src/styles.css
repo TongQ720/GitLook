@@ -271,3 +271,11 @@ img { max-width: 100%; }
 }
 .act:active .ic, .heart:active, .share-mini:active { transform: scale(.85); }
 .act .ic, .heart, .share-mini { transition: transform .15s ease; }
+
+/* 底栏对齐完整版 + 盖过 Powered by Netlify 徽章 */
+.bottomnav { z-index: 99999; background: #fff; }
+.bottomnav button .ic { display: grid; place-items: center; width: 58px; height: 34px; border-radius: 999px; transition: background .2s ease, transform .18s ease, color .18s ease; }
+.bottomnav button.on .ic { background: #f0f0f2; }
+.nav-label { display: inline-flex; align-items: center; }
+.nav-dot { width: 5px; height: 5px; border-radius: 50%; background: #000; margin-left: 4px; }
+.bottomnav .plus .ic { width: 56px; height: 48px; border-radius: 16px; background: #14161a; }

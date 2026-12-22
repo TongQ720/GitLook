@@ -163,7 +163,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
       <nav className="bottomnav">
         {items.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span>{label}
+            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span><span className="nav-label">{label}{route === name && <i className="nav-dot" />}</span>
           </button>
         ))}
         <button className="plus" onClick={() => setAddOpen(true)} aria-label="添加项目">
@@ -171,7 +171,7 @@ function BottomNav({ route, toast }: { route: string; toast: (m: string) => void
         </button>
         {items2.map(([name, hash, ic, label]) => (
           <button key={name} className={route === name ? 'on' : ''} onClick={() => go(hash)}>
-            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span>{label}
+            <span className="ic" key={route}><Icon name={ic} size={25} filled={route === name} strokeWidth={route === name ? 2.1 : 1.7} /></span><span className="nav-label">{label}{route === name && <i className="nav-dot" />}</span>
           </button>
         ))}
       </nav>
@@ -364,7 +364,7 @@ function Home({ toast }: { toast: (m: string) => void }) {
     <div className="page">
       <header className="topbar">
         <div className="toprow">
-          <span className="logo"><img src="./icons/icon-192.png" alt="" />GitLook</span>
+          <span className="logo"><img src="./icons/icon-192.png" alt="" onError={(e) => { const t = e.currentTarget; if (!t.dataset.fbk) { t.dataset.fbk = '1'; t.src = './icons/favicon.png'; } else t.style.display = 'none'; }} />GitLook</span>
           <nav className="tabs">
             {([['follow', '关注'], ['discover', '发现'], ['latest', '最新']] as const).map(([t, label]) => (
               <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>
@@ -406,7 +406,7 @@ function Hot({ toast }: { toast: (m: string) => void }) {
     <div className="page">
       <header className="topbar">
         <div className="toprow">
-          <span className="logo"><img src="./icons/icon-192.png" alt="" />开源热榜</span>
+          <span className="logo"><img src="./icons/icon-192.png" alt="" onError={(e) => { const t = e.currentTarget; if (!t.dataset.fbk) { t.dataset.fbk = '1'; t.src = './icons/favicon.png'; } else t.style.display = 'none'; }} />开源热榜</span>
           <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
       </header>
@@ -487,7 +487,7 @@ function Favorites({ toast }: { toast: (m: string) => void }) {
     <div className="page">
       <header className="topbar">
         <div className="toprow">
-          <span className="logo"><img src="./icons/icon-192.png" alt="" />收藏夹</span>
+          <span className="logo"><img src="./icons/icon-192.png" alt="" onError={(e) => { const t = e.currentTarget; if (!t.dataset.fbk) { t.dataset.fbk = '1'; t.src = './icons/favicon.png'; } else t.style.display = 'none'; }} />收藏夹</span>
           <button className="icon-btn" aria-label="搜索" onClick={() => go('#/search')}><Icon name="search" size={21} /></button>
         </div>
         <div className="channels">
