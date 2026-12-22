@@ -279,3 +279,13 @@ img { max-width: 100%; }
 .nav-label { display: inline-flex; align-items: center; }
 .nav-dot { width: 5px; height: 5px; border-radius: 50%; background: #000; margin-left: 4px; }
 .bottomnav .plus .ic { width: 56px; height: 48px; border-radius: 16px; background: #14161a; }
+
+/* 统一正式版：完整 logo 小尺寸 + 底栏线条图标 */
+.logo img { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; }
+.bottomnav button .ic { color: #8a8f98; }
+.bottomnav button.on .ic { color: #000; }
+.bottomnav .plus .ic { color: #fff; }
+/* Netlify 域名：底栏上移避开 Powered by Netlify 徽章 */
+.netlify-host .bottomnav { bottom: 64px; border-bottom: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+.netlify-host .page { padding-bottom: 164px; }
+.netlify-host .toast { bottom: 178px; }
