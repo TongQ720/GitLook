@@ -70,6 +70,31 @@ export const store = {
     emit();
     return idx < 0;
   },
+  /** 移除失效项目（原仓库已被 GitHub 删除），收藏+喜欢一起清，返回清掉的项目数 */
+  removeSaved(fulls: string[]): number {
+    const set = new Set(fulls);
+    const removed = [...set].filter((f) =>
+      store.favorites.some((r) => r.full === f) || store.likes.some((r) => r.full === f)).length;
+    for (const list of ['favorites', 'likes'] as const) {
+      const before = store[list].length;
+      store[list] = store[list].filter((r) => !set.has(r.full));
+      if (store[list].length !== before) save(`gl-${list}`, store[list]);
+    }
+    if (removed) emit();
+    return removed;
+  },
+  /** 仓库改名/转移后同步收藏条目的新名字 */
+  renameSaved(oldFull: string, newFull: string) {
+    const [owner, name] = newFull.split('/');
+    for (const list of ['favorites', 'likes'] as const) {
+      let changed = false;
+      for (const r of store[list]) {
+        if (r.full === oldFull) { r.full = newFull; r.owner = owner; r.name = name; changed = true; }
+      }
+      if (changed) save(`gl-${list}`, store[list]);
+    }
+    emit();
+  },
   pushHistory(full: string) {
     store.history = [full, ...store.history.filter((h) => h !== full)].slice(0, 50);
     save('gl-history', store.history);

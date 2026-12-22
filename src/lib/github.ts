@@ -31,6 +31,10 @@ export function setToken(t: string) {
   else localStorage.removeItem('gl-token'); localStorage.removeItem('gb-token');
 }
 
+export class NotFoundError extends Error {
+  constructor(path: string) { super(`GitHub 404: ${path}`); }
+}
+
 export class RateLimitError extends Error {
   resetAt: number;
   constructor(resetAt: number) {
@@ -153,6 +157,7 @@ async function request<T>(path: string, opts: { raw?: boolean; ttl?: number } = 
       throw new RateLimitError(reset);
     }
   }
+  if (res.status === 404) throw new NotFoundError(path);
   if (!res.ok) throw new Error(`GitHub API ${res.status}`);
   let data: unknown = opts.raw ? await res.text() : await res.json();
   if (opts.raw) {
@@ -342,4 +347,67 @@ export async function searchSmart(rawQuery: string, translated: string, lang: st
     seen.add(k); merged.push(r);
   }
   return merged;
+}
+
+// ---------- 收藏/喜欢失效校验 ----------
+// 只有 GitHub 明确 404 才算失效（原仓库已删除/转私有）；网络失败、限流、
+// 其他状态一律 unknown，绝不误删。校验通过的结果缓存 6 小时，避免每次
+// 打开收藏夹都烧 API 配额（未填 Token 每小时约 60 次）。
+export interface RepoCheck {
+  status: 'ok' | 'gone' | 'unknown';
+  /** 仓库改名/转移后 GitHub 重定向到的新 full_name */
+  renamedTo?: string;
+}
+
+const VALIDATED_KEY = 'gl-validated';
+const VALIDATED_TTL = 6 * 3600_000;
+
+function loadValidated(): Record<string, { at: number; fullName: string }> {
+  try { return JSON.parse(localStorage.getItem(VALIDATED_KEY) || '{}'); } catch { return {}; }
+}
+
+export async function checkRepo(full: string): Promise<RepoCheck> {
+  const validated = loadValidated();
+  const hit = validated[full];
+  if (hit && Date.now() - hit.at < VALIDATED_TTL) {
+    return { status: 'ok', renamedTo: hit.fullName !== full ? hit.fullName : undefined };
+  }
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      res = await fetch(`${API}/repos/${full.split('/').map(encodeURIComponent).join('/')}`,
+        { headers, signal: ctrl.signal, cache: 'no-store' });
+    } finally { clearTimeout(timer); }
+  } catch { return { status: 'unknown' }; }
+  if (res.status === 404) return { status: 'gone' };
+  if (!res.ok) return { status: 'unknown' }; // 403 限流 / 5xx 等不误删
+  let fullName = full;
+  try {
+    const data = await res.json();
+    if (typeof data?.full_name === 'string') fullName = data.full_name;
+  } catch { /* 拿不到名字就按原名 */ }
+  validated[full] = { at: Date.now(), fullName };
+  try { localStorage.setItem(VALIDATED_KEY, JSON.stringify(validated)); } catch { /* ignore */ }
+  return { status: 'ok', renamedTo: fullName !== full ? fullName : undefined };
+}
+
+/** 批量校验（限并发 4），返回失效清单与改名映射 */
+export async function validateRepos(fulls: string[]): Promise<{ gone: string[]; renamed: Record<string, string> }> {
+  const gone: string[] = [];
+  const renamed: Record<string, string> = {};
+  const queue = [...new Set(fulls)];
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (let full = queue.shift(); full; full = queue.shift()) {
+      const r = await checkRepo(full);
+      if (r.status === 'gone') gone.push(full);
+      else if (r.renamedTo) renamed[full] = r.renamedTo;
+    }
+  });
+  await Promise.all(workers);
+  return { gone, renamed };
 }

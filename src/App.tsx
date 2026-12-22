@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CHANNELS, searchRepos, searchSmart, trendingQuery, translateQuery, fmtNum, getToken, setToken,
+  CHANNELS, searchRepos, searchSmart, trendingQuery, translateQuery, fmtNum, getToken, setToken, validateRepos,
   RateLimitError, type Repo,
 } from './lib/github';
 import { getCurated, illustratedCover, fallbackTitle, stripUrls, chainAttr, nextImgSrc } from './lib/showcase';
@@ -15,7 +15,8 @@ import { buildGuide } from './lib/showcase';
 import { SITE_URL } from './lib/site';
 
 type Route =
-  | { name: 'home' } | { name: 'hot' } | { name: 'fav' } | { name: 'me' }
+  | { name: 'home' } | { name: 'hot' } | { name: 'fav'; tab?: string } | { name: 'me' }
+  | { name: 'author'; login: string }
   | { name: 'search'; q: string; lang: string }
   | { name: 'detail'; full: string; tab: DetailTab; path?: string };
 
@@ -29,7 +30,8 @@ function parseRoute(): Route {
     return { name: 'detail', full: `${seg[1]}/${seg[2]}`, tab, path: params.get('path') || undefined };
   }
   if (seg[0] === 'hot') return { name: 'hot' };
-  if (seg[0] === 'fav') return { name: 'fav' };
+  if (seg[0] === 'fav') return { name: 'fav', tab: params.get('tab') || undefined };
+  if (seg[0] === 'author' && seg[1]) return { name: 'author', login: decodeURIComponent(seg[1]) };
   if (seg[0] === 'me') return { name: 'me' };
   if (seg[0] === 'search') return { name: 'search', q: params.get('q') || '', lang: params.get('lang') || '全部' };
   return { name: 'home' };
@@ -143,12 +145,13 @@ export default function App() {
     <div className="app">
       {route.name === 'home' && <Home toast={toast} />}
       {route.name === 'hot' && <Hot toast={toast} />}
-      {route.name === 'fav' && <Favorites toast={toast} />}
+      {route.name === 'fav' && <Favorites key={route.tab || 'favorites'} toast={toast} initTab={route.tab} />}
+      {route.name === 'author' && <AuthorPage key={route.login} login={route.login} toast={toast} />}
       {route.name === 'me' && <Me toast={toast} />}
       {route.name === 'search' && <Search key={`${route.q}|${route.lang}`} toast={toast} initQ={route.q} initLang={route.lang} />}
       {isDetail && <Detail full={route.full} tab={route.tab} filePath={route.path} go={go} goPush={goPush} goReplace={goReplace} toast={toast} />}
 
-      {!isDetail && <BottomNav route={route.name} toast={toast} />}
+      {!isDetail && <BottomNav route={route.name === 'author' ? 'fav' : route.name} toast={toast} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
       {updateReady && (
         <div className="update-bar">
@@ -573,10 +576,32 @@ function Search({ toast, initQ, initLang }: { toast: (m: string) => void; initQ:
 }
 
 // ---------- 收藏 ----------
-function Favorites({ toast }: { toast: (m: string) => void }) {
-  const [tab, setTab] = useState<'favorites' | 'likes'>('favorites');
+// 收藏夹页签记忆：从作者页返回时还停在「关注作者」，不重置回收藏
+let favTabMemory: 'favorites' | 'likes' | 'follows' = 'favorites';
+
+function Favorites({ toast, initTab }: { toast: (m: string) => void; initTab?: string }) {
+  const [tab, setTabState] = useState<'favorites' | 'likes' | 'follows'>(
+    initTab === 'likes' || initTab === 'follows' ? initTab : favTabMemory);
+  const setTab = (t: 'favorites' | 'likes' | 'follows') => { favTabMemory = t; setTabState(t); };
   useStoreTick();
-  const list = store[tab];
+  const list = tab === 'follows' ? [] : store[tab];
+
+  // 打开收藏夹时校验收藏+喜欢的原仓库：GitHub 明确 404（已删除）的自动
+  // 清理并提示；网络失败/限流不误删。校验结果有 6 小时缓存，不烧配额。
+  const validatedRef = useRef(false);
+  useEffect(() => {
+    if (validatedRef.current) return;
+    validatedRef.current = true;
+    const fulls = [...store.favorites, ...store.likes].map((r) => r.full);
+    if (!fulls.length) return;
+    validateRepos(fulls).then(({ gone, renamed }) => {
+      for (const [oldFull, newFull] of Object.entries(renamed)) store.renameSaved(oldFull, newFull);
+      if (gone.length) {
+        const n = store.removeSaved(gone);
+        if (n) toast(`已清理 ${n} 个失效项目（原仓库已被删除）`);
+      }
+    }).catch(() => undefined);
+  }, [toast]);
 
   const shareList = async () => {
     if (!list.length) { toast('清单是空的'); return; }
@@ -601,18 +626,44 @@ function Favorites({ toast }: { toast: (m: string) => void }) {
         <div className="channels">
           <button className={`chip ${tab === 'favorites' ? 'on' : ''}`} onClick={() => setTab('favorites')}>收藏 {store.favorites.length}</button>
           <button className={`chip ${tab === 'likes' ? 'on' : ''}`} onClick={() => setTab('likes')}>喜欢 {store.likes.length}</button>
-          <button className="chip" onClick={shareList}>↗ 分享清单</button>
-          <button className="chip" onClick={() => {
+          <button className={`chip ${tab === 'follows' ? 'on' : ''}`} onClick={() => setTab('follows')}>关注作者 {store.follows.length}</button>
+          {tab !== 'follows' && <button className="chip" onClick={shareList}>↗ 分享清单</button>}
+          {tab !== 'follows' && <button className="chip" onClick={() => {
             const md = `# 我的开源收藏\n\n` + list.map((r) =>
               `- [${r.full}](${platformLink(r.full)}) ★${r.stars}${r.note ? ` — ${r.note}` : ''}`).join('\n');
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
             a.download = 'gitlook-收藏清单.md'; a.click();
             toast('清单已导出 Markdown');
-          }}>导出</button>
+          }}>导出</button>}
         </div>
       </header>
-      {!list.length ? (
+      {tab === 'follows' ? (
+        !store.follows.length ? (
+          <div className="state"><div className="big">👀</div>
+            还没关注作者。点开项目，在详情页点「关注作者」，关注的人会出现在这里，他的新项目也会进首页「关注」。
+          </div>
+        ) : (
+          <div className="follow-list">
+            {store.follows.map((login) => (
+              <div key={login} className="follow-row" role="button" onClick={() => go(`#/author/${encodeURIComponent(login)}`)}>
+                <img src={`https://github.com/${login}.png?size=96`} alt={login} loading="lazy"
+                  data-chain={chainAttr(`https://github.com/${login}.png?size=96`)}
+                  onError={(e) => nextImgSrc(e.target as HTMLImageElement)} />
+                <div className="follow-info">
+                  <b>{login}</b>
+                  <span>点开看他的项目</span>
+                </div>
+                <button className="follow-unbtn" onClick={(e) => {
+                  e.stopPropagation();
+                  store.toggleFollow(login);
+                  toast(`已取消关注 ${login}`);
+                }}>取消关注</button>
+              </div>
+            ))}
+          </div>
+        )
+      ) : !list.length ? (
         <div className="state"><div className="big">🔖</div>
           {tab === 'favorites' ? '还没收藏项目。点开项目，右下角点「收藏」留一份清单。' : '还没喜欢的项目，刷到好项目点个 ❤️ 吧。'}
         </div>
@@ -621,6 +672,35 @@ function Favorites({ toast }: { toast: (m: string) => void }) {
           {list.map((r) => <SavedCard key={r.full} saved={r} />)}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------- 关注作者的项目页 ----------
+function AuthorPage({ login, toast }: { login: string; toast: (m: string) => void }) {
+  useStoreTick();
+  const following = store.follows.includes(login);
+  const feed = useFeed(async (page) => (await searchRepos(`user:${login}`, 'updated', page)).items,
+    [login], () => snapshotByOwners([login]));
+  const avatar = `https://github.com/${login}.png?size=96`;
+  return (
+    <div className="page">
+      <header className="topbar">
+        <div className="toprow" style={{ paddingBottom: 12 }}>
+          <button className="author-back" aria-label="返回" onClick={() => (history.length > 1 ? history.back() : go('#/fav?tab=follows'))}>←</button>
+          <img className="author-avatar" src={avatar} alt={login}
+            data-chain={chainAttr(avatar)} onError={(e) => nextImgSrc(e.target as HTMLImageElement)} />
+          <div className="follow-info">
+            <b>{login}</b>
+            <span>他的开源项目</span>
+          </div>
+          <button className={`follow-toggle ${following ? 'on' : ''}`} onClick={() => {
+            const on = store.toggleFollow(login);
+            toast(on ? `已关注 ${login}，新项目会出现在「关注」` : `已取消关注 ${login}`);
+          }}>{following ? '已关注' : '关注作者'}</button>
+        </div>
+      </header>
+      <Feed {...feed} toast={toast} emptyText="这个作者暂时没有公开项目，或网络没连上 GitHub，稍后再试。" />
     </div>
   );
 }
@@ -685,6 +765,12 @@ function Me({ toast }: { toast: (m: string) => void }) {
           <small>功能建议 / 报错 / 内容问题，作者第一时间收到</small>
         </button>
         {feedback && <FeedbackSheet onClose={() => setFeedback(false)} toast={toast} />}
+
+        <div className="me-sec">我的关注</div>
+        <button className="me-row" onClick={() => go('#/fav?tab=follows')}>
+          <span>👀 关注作者</span>
+          <span style={{ color: 'var(--muted)' }}>{store.follows.length} 人 ›</span>
+        </button>
 
         <div className="me-sec">安装到桌面（当 App 用）</div>
         {standalone ? (

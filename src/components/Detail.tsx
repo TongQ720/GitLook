@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
   getRepo, getReadme, getFileText, listDir, listCommits,
-  fmtNum, fmtBytes, timeAgo, RateLimitError,
+  fmtNum, fmtBytes, timeAgo, RateLimitError, NotFoundError,
   type Repo, type TreeItem, type Commit,
 } from '../lib/github';
 import { buildGuide, buildShowcase, illustratedCover, imgChain, chainAttr, nextImgSrc, resolveImg, resolveLink, resolveSrcset, stripUrls, type Guide, type Showcase } from '../lib/showcase';
@@ -62,6 +62,15 @@ export default function Detail({ full, tab, filePath, go, goPush, goReplace, toa
         return;
       }
       const e = repoRes.reason;
+      // GitHub 明确 404：原仓库已删除，提示并同步清理收藏/喜欢（快照也不再顶）
+      if (e instanceof NotFoundError) {
+        const n = store.removeSaved([full]);
+        setRepo(null); setOffline(false);
+        setError('这个项目在 GitHub 上已经不存在了，可能已被作者删除。' +
+          (n ? '已从你的收藏 / 喜欢里清理。' : ''));
+        if (n) toast('已清理失效项目（原仓库已被删除）');
+        return;
+      }
       if (snap) { setOffline(true); return; }
       setError(e instanceof RateLimitError
         ? `GitHub API 限流了${e.resetAt ? `，约 ${new Date(e.resetAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 恢复` : ''}。可在「我的」里填自己的 GitHub Token 提高限额。`
@@ -69,7 +78,7 @@ export default function Detail({ full, tab, filePath, go, goPush, goReplace, toa
     })();
     window.scrollTo(0, 0);
     return () => { alive = false; };
-  }, [full, nonce]);
+  }, [full, nonce, toast]);
 
   useEffect(() => { if (repo) window.scrollTo(0, 0); }, [repo, tab]);
 
