@@ -118,6 +118,8 @@ export default function App() {
   }, [route]);
 
   const isDetail = route.name === 'detail';
+  const isNetlifyHost = location.hostname.endsWith('.netlify.app')
+    || document.documentElement.classList.contains('netlify-host');
 
   return (
     <div className="app">
@@ -128,6 +130,7 @@ export default function App() {
       {route.name === 'search' && <Search toast={toast} />}
       {isDetail && <Detail full={route.full} tab={route.tab} filePath={route.path} go={go} toast={toast} />}
 
+      {isNetlifyHost && <div className="netlify-badge-strip" aria-hidden="true" />}
       {!isDetail && <BottomNav route={route.name} toast={toast} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
       {updateReady && (
