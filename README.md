@@ -27,7 +27,11 @@
 
 ## 在线使用 & 安装到桌面
 
-打开部署好的 GitHub Pages 地址即可使用：**https://tongq720.github.io/GitLook/**（分享链接点开直达项目页）
+打开在线地址即可使用（国内不开 VPN 也能打开）：
+
+**[https://vermillion-muffin-bb5d7d.netlify.app/](https://vermillion-muffin-bb5d7d.netlify.app/)**
+
+备用地址：[https://tongq720.github.io/GitLook/](https://tongq720.github.io/GitLook/)（分享链接点开直达项目页）
 
 - **iPhone / iPad**：用 Safari 打开 → 点底部「分享」→「添加到主屏幕」，桌面出现 GitLook 图标，点开像 App 一样用
 - **安卓 / 电脑**：浏览器地址栏点「安装」图标，或菜单里选「安装应用 / 添加到主屏幕」
